@@ -1,53 +1,152 @@
-# THE LEDGER
+# RoundBridge — Engineering Guide
 
-## AI-Powered Recruitment & Interview Management Platform
+RoundBridge (formerly "The Ledger") is an AI-powered, open-source recruitment and interview
+platform. Recruiters publish jobs with an interview pipeline and their own interview calendar;
+candidates apply with a resume, receive AI-assisted (ATS) review, book each interview round
+through an AI assistant, and meet in a built-in WebRTC meeting room.
 
-The Ledger is a production-grade AI Recruitment and Interview Management Platform designed to streamline the entire hiring lifecycle for recruiters and candidates. It enables organizations to create company profiles, publish job openings, define customizable interview pipelines, receive and manage applications, perform AI-powered ATS resume analysis, rank candidates, schedule interviews, conduct real-time video interviews, and manage recruitment workflows through intelligent AI assistants. Candidates can build professional profiles, upload resumes, apply for jobs, track application progress, schedule interviews through conversational AI, join WebRTC-based interview meetings, and manage their interview journey from a single platform.
+This file is the binding guide for working in this repository: current architecture,
+permanent rules and how to verify changes. The full engineering history (original product
+specification, design rationale, three product pivots and earlier audits) is preserved verbatim
+in [`docs/history/`](docs/history/README.md). Read the relevant history section before
+changing a subsystem whose design decisions you do not understand.
 
-The platform follows a production-first engineering philosophy where correctness, scalability, maintainability, security, accessibility, and performance are prioritized over rapid code generation. Every implementation must follow the engineering lifecycle of Inspect → Understand → Plan → Implement → Verify → Review → Fix → Document. Existing code should always be inspected before modification, working functionality should never be rewritten without understanding its purpose, and all changes must be verified before being considered complete.
+> Code comments that cite `CLAUDE.md §N` (for example `§13`, `§36.1`, `§37.2`) refer to the
+> section numbering of
+> [`docs/history/CLAUDE-engineering-history.md`](docs/history/CLAUDE-engineering-history.md).
+> Sections 1–9 below use their own numbering.
 
-The system consists of multiple integrated modules including Authentication, Candidate Portal, Recruiter Portal, Admin Portal, Company Profiles, Public Company Pages, Job Management, Resume Management, AI ATS Resume Analysis, Candidate Ranking, Recruitment Pipelines, Interview Scheduling, Recruiter Calendars, Candidate Calendars, AI Booking Assistant, AI Chat Assistant, WebRTC Meeting Rooms, Socket.IO Real-Time Synchronization, Notifications, Analytics, Settings, and Profile Management. Every module shares common business services rather than duplicating logic across different parts of the application.
+## 1. Engineering workflow (permanent)
 
-The AI layer provides ATS resume scoring, resume skill extraction, intelligent candidate ranking, conversational interview scheduling, availability search using natural language, interview rescheduling, interview cancellation, recruiter assistance, and candidate assistance. AI is never treated as the source of truth. Every AI request is converted into validated backend tool calls, authorization is always enforced on the server, all tool inputs are schema validated, and MongoDB remains the authoritative data source.
+Inspect → Understand → Plan → Implement → Verify → Review → Fix → Document.
 
-The architecture follows a clean separation of responsibilities:
+- Inspect existing code before modifying it. Do not rewrite working functionality without
+  understanding why it is the way it is (search `docs/history/` for the decision).
+- Reuse existing services, hooks and components; do not duplicate business logic.
+- Never claim a check passed unless it was actually run. Report failures with their output.
+- Never delete user data, real or local, to make a test or migration pass. Scope every
+  cleanup query to the exact identifiers a test created (see section 8).
+- Do not commit, push, merge, deploy or change production configuration without explicit
+  approval from the maintainer.
 
-Frontend (React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, React Hook Form, Zod, Socket.IO Client, Framer Motion) → REST API → Express Backend → Business Services → MongoDB → Socket.IO → AI Provider → WebRTC Meeting Service → Notification Layer.
+## 2. Architecture
 
-Business logic always belongs to backend services. Controllers remain thin, routes only provide request wiring, frontend components only render UI and manage client state, and all important validation happens on the backend.
+```
+React SPA (client/) ──REST /api/v1──▶ Express (server/) ──▶ services ──▶ MongoDB (replica set)
+        │  ◀──Socket.IO /calendar, /meeting──┘                 │
+        └── WebRTC peer-to-peer (signaled over /meeting)       └──▶ AI provider (OpenRouter)
+```
 
-The platform includes production-ready features such as JWT Authentication, Role-Based Access Control, Recruiter Isolation, Multi-Tenant Scheduling, Transaction-Safe Interview Booking, Conflict Detection, Timezone-Aware Scheduling, Availability Engine, MongoDB Transactions, Secure Guest Management, WebRTC Video Meetings, Socket.IO Real-Time Updates, AI Tool Validation, Input Validation, Rate Limiting, Security Headers, Error Handling, Retry Mechanisms, Responsive Design, Dark Mode Support, Accessibility Compliance, and Build Optimizations.
+- **Client** (`client/`): React 19, TypeScript, Vite 8, Tailwind CSS 4, TanStack Query,
+  React Router 7 (declarative routes only, no data router), Socket.IO client, Motion
+  (`motion/react`), Lenis on the landing page. Forms use plain React state; there is no
+  client-side schema library. All authoritative validation is on the server.
+- **Server** (`server/`): Node.js, Express 5, TypeScript, Mongoose 9, Zod 4, Luxon,
+  Socket.IO, jsonwebtoken, bcryptjs, multer, nodemailer, helmet, express-rate-limit.
+- **Layering**: `routes/` wire middleware and handlers only; `controllers/` parse input and
+  shape responses; `services/` hold all business logic; `models/` are the data source of
+  truth; `validators/` hold Zod schemas for every request body.
+- **Database**: MongoDB **4.4 or newer**, always a **replica set** (booking uses multi-document
+  transactions). Production uses MongoDB Atlas.
+- Details: [`docs/architecture.md`](docs/architecture.md), [`docs/api.md`](docs/api.md),
+  [`docs/database.md`](docs/database.md), [`docs/realtime.md`](docs/realtime.md).
 
-Technology Stack:
+## 3. Implemented functionality (current)
 
-Frontend: React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, React Hook Form, Zod, Socket.IO Client, Framer Motion
+- Self-service accounts for candidates and recruiters (one `User` model, `accountType`), with
+  email verification. A separate, CLI-provisioned admin system for the legacy workspace.
+- Companies (public profile pages), jobs with an ordered interview pipeline, applications
+  that snapshot the pipeline into rounds (`locked → ready_to_book → scheduled → passed/failed`).
+- Resume upload (PDF/plain text) with best-effort AI ATS analysis visible to recruiters only.
+- Per-recruiter interview calendars (working hours, breaks, timezone, buffer, notice, window)
+  served by one `AvailabilityService`; transaction-safe booking with conflict re-checks.
+- AI assistants for candidates and recruiters (plus legacy admin and disabled-by-default guest
+  modes). Consequential actions are proposed by the AI and executed only after the user
+  confirms them in the UI.
+- Built-in 1:1 WebRTC meeting room (camera, mic, screen share, chat, raise hand). STUN only.
+- Notifications by email (SMTP) or console transport; 30/5-minute meeting reminders.
+- Light/dark themes, responsive layouts, route-level code splitting.
 
-Backend: Node.js, Express.js, TypeScript, MongoDB, Mongoose, Socket.IO, JWT Authentication, Zod Validation, Luxon
+Not implemented (do not document as existing): password reset, analytics dashboards, recording,
+panel interviews, TURN relay, calendar integrations, SMS.
 
-AI: OpenRouter, LLM Tool Calling, Structured AI Tool Architecture
+## 4. Security requirements (permanent)
 
-Realtime: Socket.IO
+See [`docs/security.md`](docs/security.md) and [`docs/authentication.md`](docs/authentication.md).
 
-Meetings: WebRTC
+- Sessions are JWTs (HS256) in httpOnly cookies with audience (`roundbridge:user` /
+  `roundbridge:admin`) and role claims, verified against the database on every request, and
+  revocable through `tokenVersion`. Never accept a user token for admin routes or vice versa.
+- State-changing `/api` requests are CSRF-checked against `CLIENT_ORIGIN`
+  (`middleware/csrfProtection.ts`); Socket.IO handshakes check the origin too.
+- Email-based ownership (guest interviews booked under an address) is honored only for a
+  verified email address.
+- User-supplied links must be `http(s)` (`validators/common.validators.ts`) and rendered with
+  `safeHref()` on the client.
+- AI output is never trusted: tools are context-scoped, every argument is Zod-validated,
+  authorization is enforced in the tool handler, tool results are treated as data, and
+  consequential tools only create a `PendingAiAction` that the user must confirm.
+- Uploads are checked by file signature, not just MIME type. Logs never contain tokens, query
+  strings or email bodies in production.
+- Seed scripts refuse production or remote databases; tests refuse anything but a local
+  `*_test` database (`utils/databaseSafety.ts`).
+- Report vulnerabilities privately (see `SECURITY.md`); never in public issues.
 
-Deployment: Vercel, Render, MongoDB Atlas
+## 5. Design system (permanent)
 
-Engineering Principles:
+Source of truth: `client/src/styles/tokens.css` (rationale in the history archive, section 6).
 
-- Build production-ready software rather than demo applications.
-- Reuse existing business logic instead of duplicating functionality.
-- Keep backend as the single source of truth.
-- Never trust client-side validation or AI output.
-- Ensure scalability, maintainability, security, and testability.
-- Write type-safe, reusable, and well-documented code.
-- Follow clean architecture and separation of concerns.
-- Verify every implementation before claiming completion.
-- Preserve working code unless a justified architectural improvement is required.
+- Type: IBM Plex Sans (UI) and IBM Plex Mono (times, dates, durations, the wordmark).
+- Palette: warm paper/ink neutrals with a single amber accent; a designed dark theme that
+  overrides the same custom properties (no `dark:` variants).
+- Flat fills, restrained elevation, no gradients or heavy blur; status never relies on color
+  alone; amber is not used for small text (contrast).
+- Brand: `client/src/components/brand/Brand.tsx` (`BrandMark`, `Wordmark`) and
+  `client/src/lib/brand.ts`. See [`docs/branding.md`](docs/branding.md).
+- `lucide-react` has no brand icons (GitHub, LinkedIn, …): importing them compiles but breaks
+  at runtime. Use generic icons.
 
-Development Workflow:
+## 6. Compatibility-sensitive identifiers (do not rename without a migration plan)
 
-Before implementing any feature, always inspect the repository, understand the existing architecture, identify reusable services, create an implementation plan, implement incrementally, verify functionality through builds and testing, review changes, document architectural decisions, and only then proceed to the next phase. Never overwrite working code without a clear reason and never claim verification without actually running the appropriate checks.
+Cookie names `user_session` / `admin_session`; database names (`booking_system`,
+`booking_system_test`); API paths under `/api/v1`; Socket.IO namespaces `/calendar` and
+`/meeting`; calendar UIDs (`<id>@the-ledger`, `<id>@theledger`); environment variable names;
+the `theme` localStorage key.
 
-Future Roadmap:
+## 7. Conventions
 
-The platform is designed for future expansion with support for multi-recruiter organizations, panel interviews, calendar integrations, automated email and SMS notifications, AI interview evaluation, coding assessment modules, candidate skill graphs, offer management, HR analytics dashboards, interview recording, TURN server integration for WebRTC, CI/CD pipelines, Docker, Kubernetes deployment, and enterprise-scale infrastructure while preserving the existing clean architecture and production-quality engineering standards.
+- Client features live in `client/src/features/<domain>/{api,components,hooks,pages}`. `api/`
+  files are typed fetch wrappers only.
+- TanStack Query keys are shared across pages that need the same data (for example
+  `['my-applications']`, `['recruiter-applications']`); do not fork keys per page.
+- Long AI requests: track sending state explicitly (`isSending`), not `mutation.isPending`,
+  which has been observed to stick on very long requests.
+- When a schema change alters an existing index's shape, add the model to the
+  `syncIndexes()` list in `server/src/server.ts`; autoIndex never repairs a stale index.
+- Add a dependency only if it materially reduces complexity, is maintained, and the feature
+  cannot reasonably be built without it.
+- Repository files use LF line endings (the history archive keeps its original CRLF bytes).
+
+## 8. Testing and verification
+
+Run before considering any change complete (details: [`docs/development.md`](docs/development.md)):
+
+```bash
+cd server && npm run typecheck && npm run lint && npm test && npm run build
+cd client && npm run typecheck && npm run lint && npm test && npm run build
+```
+
+- Server tests use `node:test` against a real local MongoDB replica set and run sequentially
+  (`--test-concurrency=1`). Set `TEST_MONGODB_URI` to a local database whose name ends in
+  `_test`; the default is `mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0`.
+- Tests share one database: give new fixtures distinct identifiers and time windows, and clean
+  up only what the test created.
+- Client tests use Vitest and Testing Library; end-to-end tests use Playwright
+  (see `docs/development.md`). External AI providers are always mocked in tests.
+
+## 9. Current limitations
+
+See the "Known limitations" section of [`README.md`](README.md) and
+[`ROADMAP.md`](ROADMAP.md). Notable: no password reset; STUN-only WebRTC; the legacy admin
+workspace and guest booking flow predate the recruiter model; the interview-to-round link is
+written after the booking transaction commits (narrow crash window).
