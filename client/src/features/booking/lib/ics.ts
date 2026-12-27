@@ -23,7 +23,7 @@ export function buildIcsDataUrl(event: IcsEventInput): string {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//The Ledger//Interview Scheduling//EN',
+    'PRODID:-//RoundBridge//Interview Scheduling//EN',
     'BEGIN:VEVENT',
     `UID:${event.uid}`,
     `DTSTAMP:${toIcsUtcStamp(new Date())}`,

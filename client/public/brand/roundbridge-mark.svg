@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256" role="img" aria-label="RoundBridge">
+  <rect width="32" height="32" rx="8" fill="#B5622A"/>
+  <path d="M8.5 21.5C10 9 22 9 23.5 21.5" fill="none" stroke="#FBF7F0" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M8.5 21.5H23.5" stroke="#FBF7F0" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="8.5" cy="21.5" r="3.25" fill="#FBF7F0"/>
+  <circle cx="23.5" cy="21.5" r="3.25" fill="#FBF7F0"/>
+</svg>

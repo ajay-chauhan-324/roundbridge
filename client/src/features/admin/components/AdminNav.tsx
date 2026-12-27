@@ -2,6 +2,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminLogout } from '@/features/admin/api/adminApi'
 import { useNavigate } from 'react-router-dom'
+import { Wordmark } from '@/components/brand/Brand'
 
 const NAV_ITEMS = [
   { to: '/admin', label: 'Dashboard' },
@@ -29,7 +30,9 @@ export function AdminNav() {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-paper-50 px-4 sm:px-6">
       <div className="flex items-center gap-4 overflow-x-auto">
-        <span className="shrink-0 font-mono text-sm font-medium tracking-wide text-ink-900">The Ledger — Admin</span>
+        <span className="shrink-0">
+          <Wordmark suffix="Admin" />
+        </span>
         <nav className="flex items-center gap-1 text-sm text-ink-700">
           {NAV_ITEMS.map((item) => {
             const isCurrent = location.pathname === item.to

@@ -82,7 +82,7 @@ export class OpenRouterProvider implements AiProvider {
           // HTTP header values must be Latin-1/ByteString — no em dash or other non-ASCII
           // characters (fetch() throws otherwise), unlike the same product name used freely
           // elsewhere in the UI/docs.
-          'X-Title': 'The Ledger - Intelligent Time Canvas',
+          'X-Title': 'RoundBridge',
         },
         body: JSON.stringify({
           model: env.OPENROUTER_MODEL,

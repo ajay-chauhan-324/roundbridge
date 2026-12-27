@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { BrandMark } from '@/components/brand/Brand'
 
 interface StandaloneCardProps {
   title: string
@@ -21,7 +22,10 @@ export function StandaloneCard({ title, children }: StandaloneCardProps) {
       <div className="w-full max-w-md overflow-hidden rounded-lg border border-hairline bg-paper-50 shadow-panel">
         <div className="h-1 bg-amber-600" aria-hidden="true" />
         <div className="border-b border-hairline px-6 py-4">
-          <span className="font-mono text-sm font-medium tracking-wide text-ink-900">{title}</span>
+          <span className="inline-flex items-center gap-2 font-mono text-sm font-medium tracking-wide text-ink-900">
+            <BrandMark size={20} />
+            {title}
+          </span>
         </div>
         <div className="px-6 py-6">{children}</div>
       </div>

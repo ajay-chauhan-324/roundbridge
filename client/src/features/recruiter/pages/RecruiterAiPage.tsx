@@ -24,7 +24,7 @@ const SUGGESTIONS = [
   { icon: Users, label: 'Show strongest candidates' },
   { icon: Briefcase, label: "Summarize today's applications" },
   { icon: UserSearch, label: 'Which candidates need review?' },
-  { icon: CalendarClock, label: 'Block Friday afternoon' },
+  { icon: CalendarClock, label: "What's on my calendar this week?" },
 ]
 
 export function RecruiterAiPage() {

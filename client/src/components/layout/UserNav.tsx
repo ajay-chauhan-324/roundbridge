@@ -5,6 +5,7 @@ import { Briefcase, Calendar, ChevronDown, FileText, LayoutDashboard, LogOut, Se
 import { logoutUser } from '@/features/auth/api/authApi'
 import { useUserSession } from '@/features/auth/hooks/useUserSession'
 import { ThemeToggle } from '@/features/theme/ThemeToggle'
+import { Wordmark } from '@/components/brand/Brand'
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
@@ -36,8 +37,8 @@ export function UserNav() {
   return (
     <header className="relative flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-paper-50 px-4 sm:px-6">
       <div className="flex min-w-0 items-center gap-6 overflow-x-auto">
-        <Link to="/dashboard" className="shrink-0 font-mono text-sm font-medium tracking-wide text-ink-900">
-          The Ledger
+        <Link to="/dashboard" className="shrink-0">
+          <Wordmark />
         </Link>
         <nav className="hidden items-center gap-0.5 text-sm text-ink-700 sm:flex">
           {NAV_ITEMS.map((item) => {

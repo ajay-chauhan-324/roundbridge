@@ -1,6 +1,6 @@
 /**
- * The Ledger — Intelligent Time Canvas
- * Design tokens (source: CLAUDE.md §6, plus the approved detailed design
+ * RoundBridge design tokens ("Intelligent Time Canvas" design language)
+ * Design tokens (rationale: docs/history/CLAUDE-engineering-history.md §6, plus the approved detailed design
  * specification for values CLAUDE.md leaves implicit — radius scale, shadow
  * definitions, and the hairline border color, all derived from the ink-900
  * token so they stay in the same palette family).

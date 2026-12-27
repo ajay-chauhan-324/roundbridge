@@ -14,6 +14,7 @@ import { formatClockFromDate } from '@/features/calendar/lib/layout'
 import { StandaloneCard } from '@/components/layout/StandaloneCard'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { safeHref } from '@/lib/safeHref'
+import { BRAND_NAME } from '@/lib/brand'
 
 const RESCHEDULE_SEARCH_DAYS = 14
 const JOIN_WINDOW_MINUTES_BEFORE = 15
@@ -267,5 +268,5 @@ export function ManageInterviewPage() {
 }
 
 function PageShell({ children }: { children: React.ReactNode }) {
-  return <StandaloneCard title="The Ledger">{children}</StandaloneCard>
+  return <StandaloneCard title={BRAND_NAME}>{children}</StandaloneCard>
 }

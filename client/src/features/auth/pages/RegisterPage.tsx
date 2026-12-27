@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { registerUser, resendVerification, type AccountType } from '@/features/auth/api/authApi'
 import { ApiError } from '@/lib/apiClient'
+import { Wordmark } from '@/components/brand/Brand'
 
 function getPasswordIssue(password: string): string | null {
   if (password.length < 8) return 'Password must be at least 8 characters.'
@@ -82,9 +83,9 @@ export function RegisterPage() {
         <div className="w-full max-w-md overflow-hidden rounded-lg border border-hairline bg-paper-50 shadow-panel">
           <div className="h-1 bg-amber-600" aria-hidden="true" />
           <div className="border-b border-hairline px-6 py-4">
-            <Link to="/" className="font-mono text-sm font-medium tracking-wide text-ink-900">
-              The Ledger
-            </Link>
+            <Link to="/" className="inline-flex">
+            <Wordmark />
+          </Link>
           </div>
           <div className="px-6 py-6" role="status">
             <h1 className="text-lg font-medium text-ink-900">Check your email</h1>
@@ -122,8 +123,8 @@ export function RegisterPage() {
       <div className="w-full max-w-md overflow-hidden rounded-lg border border-hairline bg-paper-50 shadow-panel">
         <div className="h-1 bg-amber-600" aria-hidden="true" />
         <div className="border-b border-hairline px-6 py-4">
-          <Link to="/" className="font-mono text-sm font-medium tracking-wide text-ink-900">
-            The Ledger
+          <Link to="/" className="inline-flex">
+            <Wordmark />
           </Link>
         </div>
         <div className="px-6 py-6">

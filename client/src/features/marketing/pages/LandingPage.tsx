@@ -19,6 +19,8 @@ import { ThemeToggle } from '@/features/theme/ThemeToggle'
 import { Button } from '@/components/ui/Button'
 import { MatchScoreGauge } from '@/components/ui/MatchScoreGauge'
 import { SkillChip } from '@/components/ui/SkillChip'
+import { Wordmark } from '@/components/brand/Brand'
+import { BRAND_TAGLINE } from '@/lib/brand'
 
 const NAV_LINKS = [
   { href: '#workflow', label: 'How it works' },
@@ -81,7 +83,7 @@ export function LandingPage() {
       <div className="min-h-dvh bg-paper-100">
         <header className="sticky top-0 z-10 border-b border-hairline bg-paper-50/95 backdrop-blur-sm">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-            <span className="font-mono text-sm font-medium tracking-wide text-ink-900">The Ledger</span>
+            <Wordmark />
             <nav className="hidden items-center gap-6 text-sm text-ink-700 md:flex">
               {NAV_LINKS.map((link) => (
                 <a key={link.href} href={link.href} className="hover:text-ink-900">
@@ -119,7 +121,7 @@ export function LandingPage() {
             className="mx-auto max-w-3xl text-center"
           >
             <span className="inline-flex items-center gap-1.5 rounded-pill border border-amber-600/40 bg-amber-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-amber-600">
-              <Sparkles size={12} aria-hidden="true" /> AI-powered recruitment
+              <Sparkles size={12} aria-hidden="true" /> Open source · AI-powered recruitment
             </span>
             <h1 className="mt-5 text-xl font-medium text-ink-900 sm:text-2xl">
               Hiring, from job discovery to interview scheduling.
@@ -331,8 +333,8 @@ export function LandingPage() {
 
         <footer className="border-t border-hairline px-4 py-8 sm:px-6">
           <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 text-center text-sm text-ink-500 sm:flex-row sm:justify-between sm:text-left">
-            <span className="font-mono text-ink-700">The Ledger</span>
-            <span>AI-powered recruitment &amp; interview scheduling, done right.</span>
+            <Wordmark markSize={18} />
+            <span>{BRAND_TAGLINE} Open-source recruitment &amp; interview platform.</span>
             <Link to="/jobs" className="hover:text-ink-700">
               Browse open roles
             </Link>

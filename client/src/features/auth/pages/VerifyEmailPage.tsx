@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { verifyEmail } from '@/features/auth/api/authApi'
 import { ApiError } from '@/lib/apiClient'
 import { StandaloneCard } from '@/components/layout/StandaloneCard'
+import { BRAND_NAME } from '@/lib/brand'
 
 /** Landing page for the link in the verification email. A successful verification signs
  * the user in and sends them to their dashboard. */
@@ -31,7 +32,7 @@ export function VerifyEmailPage() {
   }, [token, navigate, queryClient])
 
   return (
-    <StandaloneCard title="RoundBridge">
+    <StandaloneCard title={BRAND_NAME}>
       {error ? (
         <div role="alert">
           <h1 className="text-lg font-medium text-ink-900">We couldn't verify your email</h1>

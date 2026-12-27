@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminLogin } from '@/features/admin/api/adminApi'
 import { ApiError } from '@/lib/apiClient'
 import { StandaloneCard } from '@/components/layout/StandaloneCard'
+import { BRAND_NAME } from '@/lib/brand'
 
 export function AdminLoginPage() {
   const navigate = useNavigate()
@@ -30,7 +31,7 @@ export function AdminLoginPage() {
   }
 
   return (
-    <StandaloneCard title="The Ledger — Admin">
+    <StandaloneCard title={`${BRAND_NAME} · Admin`}>
       <form onSubmit={handleSubmit}>
         <p className="mb-5 text-sm text-ink-700">Sign in to manage interviews, schedules, and blocked time.</p>
 

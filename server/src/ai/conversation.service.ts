@@ -55,7 +55,7 @@ function buildSystemPrompt(now: Date, context: AiContext): string {
       : null
 
   return [
-    'You are the assistant for "The Ledger" — an AI-powered recruitment platform covering job postings, candidate applications, AI resume/job-fit analysis, and interview scheduling (HR screening, technical, coding, system design, behavioral, managerial, final, and panel rounds).',
+    'You are the assistant for "RoundBridge" — an AI-powered recruitment platform covering job postings, candidate applications, AI resume/job-fit analysis, and interview scheduling (HR screening, technical, coding, system design, behavioral, managerial, final, and panel rounds).',
     timeContextLine,
     ...(activeApplicationLine ? [activeApplicationLine] : []),
     '',
