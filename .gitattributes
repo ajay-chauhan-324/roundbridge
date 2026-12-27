@@ -1,0 +1,12 @@
+# Normalize text files to LF in the repository and in working trees.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+
+# Verbatim historical archives keep their original CRLF bytes.
+docs/history/CLAUDE-engineering-history.md -text
+docs/history/CLAUDE-summary-2026-07-29.md -text

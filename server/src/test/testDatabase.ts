@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import { assertSafeTestDatabase } from '../utils/databaseSafety.js'
 
 /**

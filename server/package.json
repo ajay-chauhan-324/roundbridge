@@ -11,7 +11,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -b --noEmit",
     "lint": "oxlint",
-    "test": "tsx --test --test-concurrency=1 src/**/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
     "admin:create": "tsx src/scripts/create-admin.ts",
     "migrate:interviews": "tsx src/scripts/migrate-appointments-to-interviews.ts",
     "backfill:interview-recruiter-id": "tsx src/scripts/backfill-interview-recruiter-id.ts",

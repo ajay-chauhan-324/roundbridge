@@ -1,0 +1,98 @@
+# Local, production-like stack: MongoDB replica set + API + static client behind nginx.
+#   cp server/.env.example server/.env   # set JWT_SECRET
+#   docker compose up --build            # http://localhost:5173
+# `docker compose down` keeps data; only `docker compose down -v` deletes the volumes.
+name: roundbridge
+
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    # Initializes the single-node replica set on first start, then reports health.
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./server
+      target: runtime
+    env_file:
+      - ./server/.env
+    environment:
+      # Plain-HTTP local stack: development mode keeps cookies SameSite=Lax without the
+      # Secure flag and prints emails (verification links) to the logs when SMTP is unset.
+      # Use NODE_ENV=production only behind HTTPS.
+      NODE_ENV: development
+      MONGODB_URI: mongodb://mongo:27017/booking_system?replicaSet=rs0
+      CLIENT_ORIGIN: http://localhost:5173
+      TRUST_PROXY_HOPS: "1"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - uploads:/app/uploads
+    stop_grace_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+      args:
+        VITE_API_URL: ""
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    restart: unless-stopped
+
+  # Backend test suite against the same MongoDB (separate *_test database):
+  #   docker compose --profile test run --rm server-tests
+  server-tests:
+    profiles: ["test"]
+    build:
+      context: ./server
+      target: test
+    environment:
+      NODE_ENV: test
+      JWT_SECRET: compose-tests-only-not-a-secret-0123456789abcdef
+      MONGODB_URI: mongodb://mongo:27017/booking_system_test?replicaSet=rs0
+      TEST_MONGODB_URI: mongodb://mongo:27017/booking_system_test?replicaSet=rs0
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+volumes:
+  mongo-data:
+    name: roundbridge-mongo-data
+  uploads:
+    name: roundbridge-uploads
