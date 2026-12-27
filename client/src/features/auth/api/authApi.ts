@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient'
+import { apiDelete, apiDeleteWithBody, apiGet, apiPatch, apiPost } from '@/lib/apiClient'
 
 export type AccountType = 'candidate' | 'recruiter'
 export type ExperienceLevel = 'entry' | 'mid' | 'senior' | 'lead' | 'executive'
@@ -27,6 +27,8 @@ export interface ProjectEntry {
 export interface AuthUser {
   id: string
   email: string
+  /** False until the account holder clicks the link in their verification email. */
+  emailVerified: boolean
   name: string
   timezone: string
   accountType: AccountType
@@ -55,8 +57,38 @@ export interface RegisterInput {
   companyName?: string
 }
 
-export function registerUser(input: RegisterInput): Promise<{ user: AuthUser }> {
+/** With email verification required (the default server configuration) registration
+ * returns `verification_required` and no session; with it optional, the new user directly. */
+export type RegisterResult = { user: AuthUser } | { status: 'verification_required'; message: string }
+
+export function registerUser(input: RegisterInput): Promise<RegisterResult> {
   return apiPost('/auth/register', input)
+}
+
+export function verifyEmail(token: string): Promise<{ user: AuthUser }> {
+  return apiPost('/auth/verify-email', { token })
+}
+
+/** Always succeeds with the same response, whether or not the email has an account. */
+export function resendVerification(email: string): Promise<{ status: string }> {
+  return apiPost('/auth/resend-verification', { email })
+}
+
+/** For the signed-in user's own (unverified) address. */
+export function requestMyVerificationEmail(): Promise<{ status: string }> {
+  return apiPost('/auth/me/verification-email')
+}
+
+export interface AccountDeletionSummary {
+  cancelledInterviews: number
+  withdrawnApplications: number
+  deletedResumes: number
+  closedJobs: number
+}
+
+/** Permanently deletes the signed-in account's personal data. Requires the password. */
+export function deleteAccount(password: string): Promise<{ ok: boolean; summary: AccountDeletionSummary }> {
+  return apiDeleteWithBody('/auth/me', { password })
 }
 
 export function loginUser(email: string, password: string): Promise<{ user: AuthUser }> {

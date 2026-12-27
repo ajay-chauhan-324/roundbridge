@@ -14,6 +14,7 @@ import {
   rescheduleInterview,
 } from './interview.service.js'
 import { SlotConflictError, InterviewNotFoundError, BookingValidationError } from './booking.errors.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
 
 /**
  * Integration tests against a real MongoDB replica set — the same project-dedicated local
@@ -22,7 +23,6 @@ import { SlotConflictError, InterviewNotFoundError, BookingValidationError } fro
  * instance (mongodb-memory-server, or a Dockerized Mongo) would be; that's a reasonable
  * follow-up once CI exists, not needed yet.
  */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 
 function nextWeekdayAt(weekday: number, hour: number): Date {
   const zone = 'America/New_York'

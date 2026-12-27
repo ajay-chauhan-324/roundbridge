@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { timezoneSchema } from './interview.validators.js'
 import { EXPERIENCE_LEVELS } from '../models/User.model.js'
+import { optionalHttpUrlSchema } from './common.validators.js'
 
 // Real strength requirements since, unlike admin accounts (CLI-created only, see
 // scripts/create-admin.ts), registration here is self-service and open to whatever a
@@ -52,16 +53,16 @@ const educationEntryInputSchema = z.object({
 const projectEntryInputSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(1000).optional().or(z.literal('')),
-  url: z.url().optional().or(z.literal('')),
+  url: optionalHttpUrlSchema,
 })
 
 export const updateProfileInputSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   timezone: timezoneSchema.optional(),
   phone: z.string().trim().max(40).optional().or(z.literal('')),
-  linkedIn: z.url().optional().or(z.literal('')),
-  github: z.url().optional().or(z.literal('')),
-  portfolioUrl: z.url().optional().or(z.literal('')),
+  linkedIn: optionalHttpUrlSchema,
+  github: optionalHttpUrlSchema,
+  portfolioUrl: optionalHttpUrlSchema,
   headline: z.string().trim().max(200).optional().or(z.literal('')),
   about: z.string().trim().max(2000).optional().or(z.literal('')),
   location: z.string().trim().max(200).optional().or(z.literal('')),
@@ -75,4 +76,17 @@ export const updateProfileInputSchema = z.object({
 export const changePasswordInputSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: passwordSchema,
+})
+
+/** The raw single-use token from a verification link (64 hex chars). */
+export const verifyEmailInputSchema = z.object({
+  token: z.string().trim().min(1).max(200),
+})
+
+export const resendVerificationInputSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+})
+
+export const deleteAccountInputSchema = z.object({
+  password: z.string().min(1, 'Enter your password to confirm.'),
 })

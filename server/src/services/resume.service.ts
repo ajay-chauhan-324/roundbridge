@@ -7,6 +7,7 @@ import { isValidObjectId } from 'mongoose'
 import { AppError } from '../middleware/errorHandler.js'
 import { ResumeModel, type ResumeDocument } from '../models/Resume.model.js'
 import { ApplicationModel } from '../models/Application.model.js'
+import { contentMatchesMimeType } from '../utils/fileSignature.js'
 
 /**
  * Local-disk storage abstraction for resume files, isolated behind this module exactly as
@@ -37,13 +38,16 @@ function resolveStoragePath(storageKey: string): string {
   // storageKey is always a value this module generated itself (never client input threaded
   // through unchanged) — but resolve+contain defensively rather than trust that invariant.
   const resolved = path.resolve(STORAGE_ROOT, storageKey)
-  if (!resolved.startsWith(STORAGE_ROOT)) {
+  if (!resolved.startsWith(STORAGE_ROOT + path.sep)) {
     throw new AppError('INVALID_STORAGE_KEY', 'Invalid resume reference.', 400)
   }
   return resolved
 }
 
 export async function saveResumeFile(buffer: Buffer, mimeType: string): Promise<string> {
+  if (!contentMatchesMimeType(buffer, mimeType)) {
+    throw new AppError('INVALID_FILE_CONTENT', 'The file content does not match its type. Upload a real PDF or plain-text resume.', 400)
+  }
   const extension = EXTENSION_BY_MIME[mimeType]
   if (!extension) {
     throw new AppError('UNSUPPORTED_RESUME_FORMAT', 'Only PDF or plain-text resumes are supported.', 400)
@@ -74,6 +78,11 @@ export async function deleteResumeFile(storageKey: string): Promise<void> {
  * writeFile's mimeType matching.
  */
 export async function extractResumeText(buffer: Buffer, mimeType: string): Promise<string> {
+  // Checked here as well as in saveResumeFile so the PDF parser never runs on a file whose
+  // real content is not what the client claimed.
+  if (!contentMatchesMimeType(buffer, mimeType)) {
+    throw new AppError('INVALID_FILE_CONTENT', 'The file content does not match its type. Upload a real PDF or plain-text resume.', 400)
+  }
   let text: string
   if (mimeType === 'text/plain') {
     text = buffer.toString('utf8')

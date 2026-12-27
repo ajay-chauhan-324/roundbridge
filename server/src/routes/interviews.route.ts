@@ -7,8 +7,8 @@ import {
   postInterview,
 } from '../controllers/interviews.controller.js'
 import { attachUserIfPresent } from '../middleware/userAuth.js'
+import { createLegacyGuestGate } from '../middleware/legacyGuestGate.js'
 
-export const interviewsRouter = Router()
 
 // Unauthenticated and reachable by anyone: without a limit, this endpoint can be used to
 // spam-fill availability or email-bomb an arbitrary victim's inbox with confirmation emails
@@ -29,7 +29,19 @@ const manageTokenRateLimit = rateLimit({
   legacyHeaders: false,
 })
 
-interviewsRouter.post('/', createInterviewRateLimit, attachUserIfPresent, postInterview)
-interviewsRouter.get('/manage/:token', manageTokenRateLimit, getInterviewByManageToken)
-interviewsRouter.patch('/manage/:token', manageTokenRateLimit, patchInterviewByManageToken)
-interviewsRouter.delete('/manage/:token', manageTokenRateLimit, deleteInterviewByManageToken)
+/** Manage-link routes are always on (every confirmation email links to one, including
+ * recruitment-pipeline bookings). Anonymous creation is behind the legacy guest gate. */
+export function createInterviewsRouter(options: { legacyGuestBookingEnabled: boolean }) {
+  const interviewsRouter = Router()
+  interviewsRouter.post(
+    '/',
+    createLegacyGuestGate(options.legacyGuestBookingEnabled),
+    createInterviewRateLimit,
+    attachUserIfPresent,
+    postInterview,
+  )
+  interviewsRouter.get('/manage/:token', manageTokenRateLimit, getInterviewByManageToken)
+  interviewsRouter.patch('/manage/:token', manageTokenRateLimit, patchInterviewByManageToken)
+  interviewsRouter.delete('/manage/:token', manageTokenRateLimit, deleteInterviewByManageToken)
+  return interviewsRouter
+}

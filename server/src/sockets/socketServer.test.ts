@@ -8,6 +8,7 @@ import { InterviewModel } from '../models/Interview.model.js'
 import { ScheduleConfigModel } from '../models/ScheduleConfig.model.js'
 import { createInterview, cancelInterview } from '../services/interview.service.js'
 import { initSocketServer } from './socketServer.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
 
 /**
  * Self-contained: starts its own http+socket server in THIS process. This matters because
@@ -15,7 +16,6 @@ import { initSocketServer } from './socketServer.js'
  * singleton — a separate test process calling the service would never reach a different
  * process's Socket.IO instance.
  */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TEST_PORT = 4097
 const TIMEZONE = 'America/New_York'
 

@@ -6,6 +6,8 @@ const adminUserSchema = new Schema(
   {
     email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     passwordHash: { type: String, required: true },
+    // See User.model.ts's tokenVersion — incrementing revokes every admin session.
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 )

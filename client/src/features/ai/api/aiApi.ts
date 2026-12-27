@@ -24,6 +24,9 @@ export type AiAction =
   | { type: 'interview_cancelled'; interview: AiInterviewSummary }
   | { type: 'blocked_slot_created'; blockedSlot: { id: string; label: string; startAt: string; endAt: string } }
   | { type: 'application_updated'; application: { id: string; status: string } }
+  /** A consequential action the assistant PROPOSED. Nothing has happened yet: the user must
+   * confirm it explicitly (confirmAiAction) — the model can never execute it on its own. */
+  | { type: 'confirmation_required'; actionId: string; toolName: string; summary: string; expiresAt: string }
 
 export interface AiChatResponse {
   reply: string
@@ -55,4 +58,21 @@ export function sendUserAiChat(messages: ConversationTurn[], timezone: string, a
  * signed-in recruiter's own jobs and applications only, verified server-side. */
 export function sendRecruiterAiChat(messages: ConversationTurn[], timezone: string): Promise<AiChatResponse> {
   return apiPost('/recruiter/ai/chat', { messages, timezone }, AI_CHAT_TIMEOUT_MS)
+}
+
+export type AiAssistantScope = 'my' | 'recruiter'
+
+export interface AiConfirmationResponse {
+  reply: string
+  actions: AiAction[]
+  succeeded: boolean
+}
+
+/** Executes a proposed action after the user pressed Confirm. Re-authorized server-side. */
+export function confirmAiAction(scope: AiAssistantScope, actionId: string): Promise<AiConfirmationResponse> {
+  return apiPost(`/${scope}/ai/actions/${actionId}/confirm`, undefined, AI_CHAT_TIMEOUT_MS)
+}
+
+export function declineAiAction(scope: AiAssistantScope, actionId: string): Promise<{ ok: boolean }> {
+  return apiPost(`/${scope}/ai/actions/${actionId}/decline`)
 }

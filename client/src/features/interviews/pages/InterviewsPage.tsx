@@ -16,6 +16,7 @@ import type { InterviewLocationType, InterviewType, OwnerInterview } from '@/fea
 import { buildIcsDataUrl } from '@/features/booking/lib/ics'
 import { formatClockInTimeZone } from '@/features/calendar/lib/layout'
 import { useRealtimeInvalidation } from '@/hooks/useRealtimeInvalidation'
+import { safeHref } from '@/lib/safeHref'
 
 const INTERVIEW_TYPE_LABEL: Record<InterviewType, string> = {
   hr_screening: 'HR Screening',
@@ -126,7 +127,7 @@ function InterviewCard({ interview, onReschedule, onCancel }: InterviewCardProps
 
       <div className="mt-4 flex flex-wrap gap-2">
         {canJoin && (
-          <a href={interview.meetingUrl} target="_blank" rel="noreferrer">
+          <a href={safeHref(interview.meetingUrl)} target="_blank" rel="noreferrer">
             <Button variant="primary" size="sm">
               <Video size={13} aria-hidden="true" />
               Join interview

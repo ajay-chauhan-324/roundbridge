@@ -8,6 +8,7 @@ import {
 } from '../services/interview.service.js'
 import { InterviewNotFoundError } from '../services/booking.errors.js'
 import { toOwnerJson } from './interviews.controller.js'
+import { verifiedEmailOf } from '../middleware/userAuth.js'
 
 /** Every handler here is reached only via requireUserAuth (myInterviews.route.ts), so
  * req.user is always populated. Every lookup is additionally scoped to the authenticated
@@ -16,7 +17,7 @@ import { toOwnerJson } from './interviews.controller.js'
 
 export async function getMyInterviews(req: Request, res: Response, next: NextFunction) {
   try {
-    const interviews = await listInterviewsForUser(req.user!.userId, req.user!.email)
+    const interviews = await listInterviewsForUser(req.user!.userId, verifiedEmailOf(req.user!))
     res.status(200).json({ interviews: interviews.map(toOwnerJson) })
   } catch (error) {
     next(error)
@@ -34,7 +35,7 @@ async function findOwnInterviewOrThrow(req: Request) {
   const interview = await findInterviewOwnedByUser(
     requireStringParam(req.params.id),
     req.user!.userId,
-    req.user!.email,
+    verifiedEmailOf(req.user!),
   )
   if (!interview) throw new InterviewNotFoundError()
   return interview

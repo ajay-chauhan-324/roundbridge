@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import bcrypt from 'bcryptjs'
 import { createApp } from '../app.js'
 import { AdminUserModel } from '../models/AdminUser.model.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
 
 /**
  * A real HTTP-level test — unlike interview.service.test.ts (which calls the service layer
@@ -12,7 +13,6 @@ import { AdminUserModel } from '../models/AdminUser.model.js'
  * actually exercise requireAdminAuth wired into real Express routes, not just the
  * JWT-verification logic in isolation.
  */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TEST_PORT = 4098
 const BASE_URL = `http://localhost:${TEST_PORT}`
 

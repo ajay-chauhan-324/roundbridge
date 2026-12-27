@@ -22,7 +22,7 @@ export async function getMeeting(req: Request, res: Response, next: NextFunction
     const interview = await getInterviewByMeetingId(meetingId)
     if (!interview) throw new AppError('NOT_FOUND', 'Meeting not found.', 404)
 
-    const user = await UserModel.findById(req.user!.userId)
+    const user = req.authUser ?? (await UserModel.findById(req.user!.userId))
     if (!user) throw new AppError('UNAUTHORIZED', 'Invalid or expired session.', 401)
 
     let yourRole: 'candidate' | 'recruiter'
@@ -30,7 +30,11 @@ export async function getMeeting(req: Request, res: Response, next: NextFunction
       await getInterviewOwnedByRecruiter(user._id.toString(), interview._id.toString())
       yourRole = 'recruiter'
     } else {
-      const owned = await findInterviewOwnedByUser(interview._id.toString(), user._id.toString(), user.email)
+      const owned = await findInterviewOwnedByUser(
+        interview._id.toString(),
+        user._id.toString(),
+        user.emailVerifiedAt ? user.email : null,
+      )
       if (!owned) throw new AppError('FORBIDDEN', 'You are not a participant in this meeting.', 403)
       yourRole = 'candidate'
     }

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AppError } from '../middleware/errorHandler.js'
 import { UserModel } from '../models/User.model.js'
+import { contentMatchesMimeType } from '../utils/fileSignature.js'
 
 /**
  * Local-disk storage for candidate profile photos — mirrors resume.service.ts's storage
@@ -38,7 +39,7 @@ async function ensureStorageRoot(): Promise<void> {
 
 function resolveStoragePath(storageKey: string): string {
   const resolved = path.resolve(STORAGE_ROOT, storageKey)
-  if (!resolved.startsWith(STORAGE_ROOT)) {
+  if (!resolved.startsWith(STORAGE_ROOT + path.sep)) {
     throw new AppError('INVALID_STORAGE_KEY', 'Invalid photo reference.', 400)
   }
   return resolved
@@ -59,6 +60,9 @@ export async function readAvatarFile(storageKey: string): Promise<Buffer> {
 /** Replaces whatever photo the user previously had (single photo per account, unlike the
  * multi-resume model) — the old file is removed once the new one is safely written. */
 export async function saveAvatarForUser(userId: string, buffer: Buffer, mimeType: string): Promise<string> {
+  if (!contentMatchesMimeType(buffer, mimeType)) {
+    throw new AppError('INVALID_FILE_CONTENT', 'The file content does not match its type. Upload a real JPEG, PNG or WebP image.', 400)
+  }
   const extension = EXTENSION_BY_MIME[mimeType]
   if (!extension) {
     throw new AppError('UNSUPPORTED_PHOTO_FORMAT', 'Only JPEG, PNG, or WebP photos are supported.', 400)

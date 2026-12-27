@@ -14,6 +14,7 @@ import { LandingPage } from '@/features/marketing/pages/LandingPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
 import { RegisterPage } from '@/features/auth/pages/RegisterPage'
 
+const VerifyEmailPage = lazy(() => import('@/features/auth/pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })))
 const ManageInterviewPage = lazy(() => import('@/features/booking/pages/ManageInterviewPage').then((m) => ({ default: m.ManageInterviewPage })))
 const JobsListPage = lazy(() => import('@/features/jobs/pages/JobsListPage').then((m) => ({ default: m.JobsListPage })))
 const JobDetailPage = lazy(() => import('@/features/jobs/pages/JobDetailPage').then((m) => ({ default: m.JobDetailPage })))
@@ -72,6 +73,7 @@ export function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/manage/:token" element={<ManageInterviewPage />} />
         <Route path="/jobs" element={<JobsListPage />} />
         <Route path="/jobs/:idOrSlug" element={<JobDetailPage />} />

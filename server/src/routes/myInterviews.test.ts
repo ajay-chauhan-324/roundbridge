@@ -8,13 +8,14 @@ import { UserModel } from '../models/User.model.js'
 import { InterviewModel } from '../models/Interview.model.js'
 import { ScheduleConfigModel } from '../models/ScheduleConfig.model.js'
 import { createInterview } from '../services/interview.service.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
+import { registerVerifiedAccount } from '../test/httpHelpers.js'
 
 /**
  * HTTP-level ownership/IDOR tests for the authenticated "my interviews" API
  * (myInterviews.route.ts/controller.ts) — user A must never be able to read, reschedule, or
  * cancel user B's interview by guessing/reusing its id, even though both are authenticated.
  */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TEST_PORT = 4095
 const BASE_URL = `http://localhost:${TEST_PORT}`
 const TIMEZONE = 'America/New_York'
@@ -27,20 +28,8 @@ function nextWeekdayAt(weekday: number, hour: number): Date {
   return day.plus({ hours: hour }).toJSDate()
 }
 
-function extractCookie(response: Response): string {
-  const setCookie = response.headers.get('set-cookie')
-  assert.ok(setCookie, 'expected a Set-Cookie header')
-  return setCookie.split(';')[0] ?? ''
-}
-
 async function registerAndLogin(email: string, name: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/v1/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, email, password: 'a-reasonable-test-password1', timezone: TIMEZONE }),
-  })
-  assert.equal(response.status, 201)
-  return extractCookie(response)
+  return registerVerifiedAccount(BASE_URL, { name, email, password: 'a-reasonable-test-password1', timezone: TIMEZONE })
 }
 
 describe('my-interviews ownership and authorization', () => {
@@ -60,7 +49,8 @@ describe('my-interviews ownership and authorization', () => {
       breaks: [],
     })
 
-    const app = createApp()
+    // This suite covers the legacy signed-in booking path, which is off by default.
+    const app = createApp({ legacyGuestBookingEnabled: true })
     server = http.createServer(app)
     await new Promise<void>((resolve) => server.listen(TEST_PORT, resolve))
 

@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
 import {
-  publicCreateInterviewInputSchema,
+  anonymousCreateInterviewInputSchema,
   rescheduleInterviewInputSchema,
 } from '../validators/interview.validators.js'
 import {
@@ -57,7 +57,9 @@ export function toOwnerJson(interview: InterviewDocument) {
 
 export async function postInterview(req: Request, res: Response, next: NextFunction) {
   try {
-    const input = publicCreateInterviewInputSchema.parse(req.body)
+    // Interviewer fields are not accepted from this public endpoint (see
+    // anonymousCreateInterviewInputSchema) — the server would otherwise email any address.
+    const input = anonymousCreateInterviewInputSchema.parse(req.body)
     // req.user is only ever set by attachUserIfPresent from a verified session cookie
     // (interviews.route.ts) — never from anything in the request body.
     const { interview, manageToken } = await createInterview({ ...input, source: 'public' }, req.user?.userId)

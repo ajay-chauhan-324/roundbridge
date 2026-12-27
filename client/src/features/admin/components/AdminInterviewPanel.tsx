@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { SidePanel } from '@/components/ui/SidePanel'
 import { cancelAdminInterview, rescheduleAdminInterview, type AdminInterview } from '@/features/admin/api/adminApi'
 import { ApiError } from '@/lib/apiClient'
+import { safeHref } from '@/lib/safeHref'
 
 function toDatetimeLocal(iso: string): string {
   const date = new Date(iso)
@@ -91,7 +92,7 @@ export function AdminInterviewPanel({ interview, onClose }: AdminInterviewPanelP
               {candidateLinks.map((link) => (
                 <a
                   key={link.label}
-                  href={link.href}
+                  href={safeHref(link.href)}
                   target="_blank"
                   rel="noreferrer"
                   className="text-xs font-medium text-amber-600 underline"
@@ -107,7 +108,7 @@ export function AdminInterviewPanel({ interview, onClose }: AdminInterviewPanelP
         <div className="text-sm text-ink-700">
           {interview.locationType === 'video' && interview.meetingUrl && (
             <a
-              href={interview.meetingUrl}
+              href={safeHref(interview.meetingUrl)}
               target="_blank"
               rel="noreferrer"
               className="mt-1 flex min-h-11 w-fit items-center rounded-pill border border-amber-600 bg-amber-100 px-3 text-sm font-medium text-ink-900 hover:bg-amber-100/70"

@@ -11,11 +11,11 @@ import {
   isSlotAvailable,
   ScheduleNotConfiguredError,
 } from './availability.service.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
 
 /** Same project-dedicated local replica set as interview.service.test.ts, under the same
  * separate booking_system_test database — see that file's comment for the CI-portability
  * caveat (an ephemeral instance would be a reasonable follow-up). */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TIMEZONE = 'America/New_York'
 
 function nextWeekdayAt(weekday: number, hour: number, minute = 0): Date {

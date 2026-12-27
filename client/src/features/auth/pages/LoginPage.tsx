@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { loginUser } from '@/features/auth/api/authApi'
+import { loginUser, resendVerification } from '@/features/auth/api/authApi'
 import { ApiError } from '@/lib/apiClient'
 
 export function LoginPage() {
@@ -12,6 +12,8 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [needsVerification, setNeedsVerification] = useState(false)
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent'>('idle')
 
   const explicitRedirect = (location.state as { from?: string } | null)?.from
 
@@ -41,6 +43,8 @@ export function LoginPage() {
       navigate(redirectMatchesRole ? explicitRedirect! : defaultRedirect, { replace: true })
     },
     onError: (err: unknown) => {
+      setNeedsVerification(err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED')
+      setResendState('idle')
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.')
     },
   })
@@ -101,6 +105,21 @@ export function LoginPage() {
               <p role="alert" className="mt-4 text-sm text-conflict">
                 {error}
               </p>
+            )}
+            {needsVerification && (
+              <button
+                type="button"
+                disabled={resendState !== 'idle'}
+                onClick={() => {
+                  setResendState('sending')
+                  resendVerification(email)
+                    .catch(() => undefined)
+                    .finally(() => setResendState('sent'))
+                }}
+                className="mt-2 text-sm font-medium text-ink-900 underline disabled:no-underline disabled:opacity-70"
+              >
+                {resendState === 'sent' ? 'Verification link sent — check your email.' : resendState === 'sending' ? 'Sending…' : 'Send a new verification link'}
+              </button>
             )}
 
             <button

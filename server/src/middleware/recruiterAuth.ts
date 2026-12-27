@@ -29,7 +29,7 @@ export function requireRecruiterAuth(req: Request, res: Response, next: NextFunc
       return
     }
     try {
-      const user = await UserModel.findById(req.user!.userId)
+      const user = req.authUser ?? (await UserModel.findById(req.user!.userId))
       if (!user || user.accountType !== 'recruiter' || !user.companyId) {
         next(new AppError('FORBIDDEN', 'Recruiter access required.', 403))
         return

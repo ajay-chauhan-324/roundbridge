@@ -75,9 +75,32 @@ const userSchema = new Schema(
 
     // Recruiter accounts own exactly one company for v1 — see Company.model.ts.
     companyId: { type: Schema.Types.ObjectId, ref: 'Company', default: null },
+
+    // Session revocation: every session JWT carries the version it was issued at
+    // (services/session.service.ts). Incrementing this invalidates all existing sessions.
+    tokenVersion: { type: Number, default: 0 },
+
+    // Email ownership. `emailVerifiedAt` is the only thing that proves the account holder
+    // controls `email` — required before any record is linked to the account BY EMAIL
+    // (e.g. a guest interview booked under the same address). `requiresEmailVerification`
+    // is set for accounts created after verification was introduced; accounts that predate
+    // it read as false (Mongoose default) and can still sign in, but are never email-linked
+    // until they verify.
+    emailVerifiedAt: { type: Date, default: null },
+    requiresEmailVerification: { type: Boolean, default: false },
+    // Only a SHA-256 hash of the single-use verification token is stored, never the token.
+    emailVerificationTokenHash: { type: String, default: null, select: false },
+    emailVerificationExpiresAt: { type: Date, default: null, select: false },
+
+    // Set when the account holder deletes their account (services/accountDeletion.service.ts).
+    // The document is anonymized rather than removed so foreign keys from historical
+    // interviews/applications stay valid without retaining personal data.
+    deletedAt: { type: Date, default: null },
   },
   { timestamps: true },
 )
+
+userSchema.index({ emailVerificationTokenHash: 1 }, { sparse: true })
 
 export type UserAttrs = InferSchemaType<typeof userSchema>
 export type UserDocument = HydratedDocument<UserAttrs>

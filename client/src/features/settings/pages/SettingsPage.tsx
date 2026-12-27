@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, LogOut, Plus, Trash2, UserRound } from 'lucide-react'
 import { AuthenticatedLayout } from '@/components/layout/AuthenticatedLayout'
 import { useUserSession } from '@/features/auth/hooks/useUserSession'
+import { AccountSecuritySection } from '@/features/settings/components/AccountSecuritySection'
 import {
   changePassword,
   logoutUser,
@@ -490,6 +491,8 @@ export function SettingsPage() {
                 Log out
               </Button>
             </section>
+
+            <AccountSecuritySection user={user} />
           </>
         )}
       </div>

@@ -20,6 +20,21 @@ export interface InterviewEventPayload {
   startAt: Date
   endAt: Date
   status: 'pending' | 'confirmed' | 'cancelled'
+  /** True for recruitment-pipeline interviews (per-recruiter calendars). Their timing is
+   * private to that recruiter and candidate, so the public broadcast omits it — see
+   * sockets/socketServer.ts. */
+  recruiterScoped: boolean
+}
+
+/** What actually goes over the unauthenticated /calendar namespace. Clients only use events
+ * as "something changed, refetch" signals, so the scoped form is enough for them. */
+export type PublicInterviewEventPayload =
+  | Omit<InterviewEventPayload, 'recruiterScoped'>
+  | { id: string; scope: 'recruiter' }
+
+export function toPublicInterviewEventPayload(payload: InterviewEventPayload): PublicInterviewEventPayload {
+  if (payload.recruiterScoped) return { id: payload.id, scope: 'recruiter' }
+  return { id: payload.id, startAt: payload.startAt, endAt: payload.endAt, status: payload.status }
 }
 
 /** Fired when working hours, breaks, or blocked time change (admin config) — no specific

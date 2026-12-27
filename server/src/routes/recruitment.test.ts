@@ -10,6 +10,8 @@ import { JobModel } from '../models/Job.model.js'
 import { ApplicationModel } from '../models/Application.model.js'
 import { InterviewModel } from '../models/Interview.model.js'
 import { ScheduleConfigModel } from '../models/ScheduleConfig.model.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
+import { registerVerifiedAccount } from '../test/httpHelpers.js'
 
 /**
  * HTTP-level tests for the recruitment domain (recruiter accounts, jobs, applications,
@@ -17,7 +19,6 @@ import { ScheduleConfigModel } from '../models/ScheduleConfig.model.js'
  * myInterviews.test.ts's approach: authorization here is fundamentally an HTTP/middleware
  * concern, so it needs real Express routes, not just service-layer calls.
  */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TEST_PORT = 4094
 const BASE_URL = `http://localhost:${TEST_PORT}`
 const TIMEZONE = 'America/New_York'
@@ -30,37 +31,19 @@ function nextWorkingWeekdayAt(hour: number): Date {
   return day.plus({ hours: hour }).toJSDate()
 }
 
-function extractCookie(response: Response): string {
-  const setCookie = response.headers.get('set-cookie')
-  assert.ok(setCookie, 'expected a Set-Cookie header')
-  return setCookie.split(';')[0] ?? ''
-}
-
 async function registerRecruiter(email: string, companyName: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/v1/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: 'Test Recruiter',
-      email,
-      password: 'a-reasonable-test-password1',
-      timezone: TIMEZONE,
-      accountType: 'recruiter',
-      companyName,
-    }),
+  return registerVerifiedAccount(BASE_URL, {
+    name: 'Test Recruiter',
+    email,
+    password: 'a-reasonable-test-password1',
+    timezone: TIMEZONE,
+    accountType: 'recruiter',
+    companyName,
   })
-  assert.equal(response.status, 201)
-  return extractCookie(response)
 }
 
 async function registerCandidate(email: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/v1/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'Test Candidate', email, password: 'a-reasonable-test-password1', timezone: TIMEZONE }),
-  })
-  assert.equal(response.status, 201)
-  return extractCookie(response)
+  return registerVerifiedAccount(BASE_URL, { name: 'Test Candidate', email, password: 'a-reasonable-test-password1', timezone: TIMEZONE })
 }
 
 describe('recruitment domain: jobs, applications, ownership, and the invite/schedule flow', () => {

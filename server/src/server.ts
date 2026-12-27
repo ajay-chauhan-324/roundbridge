@@ -41,6 +41,14 @@ async function main() {
 
   httpServer.listen(env.PORT, () => {
     console.log(`[server] listening on port ${env.PORT} (${env.NODE_ENV})`)
+    if (env.NODE_ENV === 'production' && env.EMAIL_VERIFICATION === 'required' && !env.SMTP_HOST) {
+      // Verification links cannot be delivered without SMTP (the production console transport
+      // deliberately never logs email bodies), so no new account could ever be activated.
+      console.warn(
+        '[server] WARNING: EMAIL_VERIFICATION=required but SMTP_HOST is not set — new registrations cannot be verified. ' +
+          'Configure SMTP_* or set EMAIL_VERIFICATION=optional.',
+      )
+    }
   })
 
   const reminderInterval = startMeetingReminderScheduler()

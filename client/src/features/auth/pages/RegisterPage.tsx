@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { registerUser, type AccountType } from '@/features/auth/api/authApi'
+import { registerUser, resendVerification, type AccountType } from '@/features/auth/api/authApi'
 import { ApiError } from '@/lib/apiClient'
 
 function getPasswordIssue(password: string): string | null {
@@ -23,6 +23,11 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Set when the server requires email verification: registration created an unverified
+  // account (or silently did nothing for an existing one — the response is deliberately
+  // identical) and no session was issued.
+  const [verificationSentTo, setVerificationSentTo] = useState<string | null>(null)
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent'>('idle')
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -35,6 +40,10 @@ export function RegisterPage() {
         companyName: accountType === 'recruiter' ? companyName : undefined,
       }),
     onSuccess: (data) => {
+      if ('status' in data) {
+        setVerificationSentTo(email)
+        return
+      }
       // Seed the cache with the register response's own user object before navigating — see
       // LoginPage.tsx's identical fix for why invalidateQueries()-then-navigate() races the
       // destination route's guard and can otherwise bounce a freshly-registered user back to
@@ -65,6 +74,47 @@ export function RegisterPage() {
       return
     }
     mutation.mutate()
+  }
+
+  if (verificationSentTo) {
+    return (
+      <div className="flex min-h-dvh items-start justify-center bg-paper-100 px-4 py-12 sm:items-center">
+        <div className="w-full max-w-md overflow-hidden rounded-lg border border-hairline bg-paper-50 shadow-panel">
+          <div className="h-1 bg-amber-600" aria-hidden="true" />
+          <div className="border-b border-hairline px-6 py-4">
+            <Link to="/" className="font-mono text-sm font-medium tracking-wide text-ink-900">
+              The Ledger
+            </Link>
+          </div>
+          <div className="px-6 py-6" role="status">
+            <h1 className="text-lg font-medium text-ink-900">Check your email</h1>
+            <p className="mt-2 text-sm text-ink-700">
+              We sent a verification link to <span className="font-medium text-ink-900">{verificationSentTo}</span>. Open it to
+              finish creating your account. The link expires in 24 hours.
+            </p>
+            <button
+              type="button"
+              disabled={resendState !== 'idle'}
+              onClick={() => {
+                setResendState('sending')
+                resendVerification(verificationSentTo)
+                  .catch(() => undefined)
+                  .finally(() => setResendState('sent'))
+              }}
+              className="mt-5 flex min-h-11 items-center justify-center rounded-pill border border-hairline px-4 text-sm font-medium text-ink-900 hover:border-amber-600 disabled:opacity-60"
+            >
+              {resendState === 'sent' ? 'Link sent again' : resendState === 'sending' ? 'Sending…' : 'Resend the link'}
+            </button>
+            <p className="mt-5 text-sm text-ink-700">
+              Already verified?{' '}
+              <Link to="/login" className="font-medium text-ink-900 underline">
+                Sign in
+              </Link>
+            </p>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

@@ -3,16 +3,17 @@ import { z } from 'zod'
 import { getCompanyByRecruiterId, updateCompanyForRecruiter } from '../../services/company.service.js'
 import { AppError } from '../../middleware/errorHandler.js'
 import type { CompanyDocument } from '../../models/Company.model.js'
+import { optionalHttpUrlSchema } from '../../validators/common.validators.js'
 
 const updateCompanyInputSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
-  logoUrl: z.url().optional().or(z.literal('')),
-  website: z.url().optional().or(z.literal('')),
+  logoUrl: optionalHttpUrlSchema,
+  website: optionalHttpUrlSchema,
   description: z.string().trim().max(4000).optional().or(z.literal('')),
   industry: z.string().trim().max(200).optional().or(z.literal('')),
   size: z.string().trim().max(50).optional().or(z.literal('')),
   location: z.string().trim().max(200).optional().or(z.literal('')),
-  linkedIn: z.url().optional().or(z.literal('')),
+  linkedIn: optionalHttpUrlSchema,
   foundedYear: z.number().int().min(1800).max(2100).optional(),
   benefits: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
   culture: z.string().trim().max(2000).optional().or(z.literal('')),

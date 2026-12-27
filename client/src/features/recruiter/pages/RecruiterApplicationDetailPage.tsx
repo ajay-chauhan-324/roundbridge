@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/Button'
 import { MatchScoreGauge } from '@/components/ui/MatchScoreGauge'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { SkillChip } from '@/components/ui/SkillChip'
+import { safeHref } from '@/lib/safeHref'
 
 /** Every status the application can be in (display only) — `interview_in_progress` and
  * `selected` are round-driven and never chosen from the manual dropdown below. */
@@ -267,7 +268,7 @@ export function RecruiterApplicationDetailPage() {
                 </Button>
               </a>
               {application.candidate?.linkedIn && (
-                <a href={application.candidate.linkedIn} target="_blank" rel="noreferrer">
+                <a href={safeHref(application.candidate.linkedIn)} target="_blank" rel="noreferrer">
                   <Button variant="secondary" size="sm">
                     <ExternalLink size={13} aria-hidden="true" />
                     LinkedIn
@@ -275,7 +276,7 @@ export function RecruiterApplicationDetailPage() {
                 </a>
               )}
               {application.candidate?.github && (
-                <a href={application.candidate.github} target="_blank" rel="noreferrer">
+                <a href={safeHref(application.candidate.github)} target="_blank" rel="noreferrer">
                   <Button variant="secondary" size="sm">
                     <ExternalLink size={13} aria-hidden="true" />
                     GitHub
@@ -283,7 +284,7 @@ export function RecruiterApplicationDetailPage() {
                 </a>
               )}
               {application.candidate?.portfolioUrl && (
-                <a href={application.candidate.portfolioUrl} target="_blank" rel="noreferrer">
+                <a href={safeHref(application.candidate.portfolioUrl)} target="_blank" rel="noreferrer">
                   <Button variant="secondary" size="sm">
                     <ExternalLink size={13} aria-hidden="true" />
                     Portfolio
@@ -334,7 +335,7 @@ export function RecruiterApplicationDetailPage() {
                   {application.candidate.projects.map((entry, index) => (
                     <li key={index}>
                       {entry.url ? (
-                        <a href={entry.url} target="_blank" rel="noreferrer" className="underline hover:text-amber-600">
+                        <a href={safeHref(entry.url)} target="_blank" rel="noreferrer" className="underline hover:text-amber-600">
                           {entry.title}
                         </a>
                       ) : (

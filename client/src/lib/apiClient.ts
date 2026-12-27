@@ -118,3 +118,7 @@ export function apiPut<T>(path: string, body: unknown): Promise<T> {
 export function apiDelete<T>(path: string): Promise<T> {
   return apiMutate<T>('DELETE', path)
 }
+
+export function apiDeleteWithBody<T>(path: string, body: unknown): Promise<T> {
+  return apiMutate<T>('DELETE', path, body)
+}

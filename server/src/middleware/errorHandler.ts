@@ -4,6 +4,7 @@ import { env } from '../config/env.js'
 import { BookingValidationError, NotFoundError, SlotConflictError } from '../services/booking.errors.js'
 import { ScheduleNotConfiguredError } from '../services/availability.service.js'
 import { AiProviderError, AiProviderNotConfiguredError, AiProviderRateLimitedError } from '../ai/providers/types.js'
+import { AiBudgetExceededError } from '../ai/providers/budget.js'
 
 export class AppError extends Error {
   readonly statusCode: number
@@ -27,6 +28,16 @@ export function notFoundHandler(req: Request, res: Response) {
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof AppError) {
     res.status(err.statusCode).json({ error: { code: err.code, message: err.message } })
+    return
+  }
+
+  // body-parser errors (malformed JSON, oversized body) carry an HTTP status of their own;
+  // without this they would surface as a misleading 500.
+  if (isBodyParserError(err)) {
+    const tooLarge = err.status === 413
+    res.status(err.status).json({
+      error: { code: tooLarge ? 'PAYLOAD_TOO_LARGE' : 'MALFORMED_REQUEST', message: tooLarge ? 'Request body is too large.' : 'Request body could not be parsed.' },
+    })
     return
   }
 
@@ -65,6 +76,15 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return
   }
 
+  // Also before the AiProviderError parent: our own daily budget, surfaced exactly like the
+  // upstream rate limit so the client's existing "back around <time>" message applies.
+  if (err instanceof AiBudgetExceededError) {
+    res.status(503).json({
+      error: { code: 'AI_RATE_LIMITED', message: err.message, resetAt: err.resetAt.toISOString() },
+    })
+    return
+  }
+
   if (err instanceof AiProviderRateLimitedError) {
     res.status(503).json({
       error: { code: 'AI_RATE_LIMITED', message: err.message, resetAt: err.resetAt ? err.resetAt.toISOString() : null },
@@ -83,4 +103,16 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     env.NODE_ENV === 'production' ? 'Something went wrong. Please try again.' : (err as Error)?.message
 
   res.status(500).json({ error: { code: 'INTERNAL_ERROR', message } })
+}
+
+function isBodyParserError(err: unknown): err is { status: number; type: string } {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'type' in err &&
+    typeof (err as { type: unknown }).type === 'string' &&
+    (err as { type: string }).type.startsWith('entity.') &&
+    'status' in err &&
+    typeof (err as { status: unknown }).status === 'number'
+  )
 }

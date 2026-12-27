@@ -11,12 +11,15 @@ import { ResumeModel } from '../models/Resume.model.js'
 import { UserModel } from '../models/User.model.js'
 import { createInterview } from '../services/interview.service.js'
 import { upsertScheduleConfigForRecruiter } from '../services/scheduleConfig.service.js'
-import { runConversation } from './conversation.service.js'
+import { runConversation, type ConversationResult } from './conversation.service.js'
 import type { AiCompletionResult, AiMessage, AiProvider, AiToolDefinition } from './providers/types.js'
+import type { AiContext } from './aiContext.js'
+import { confirmPendingAction, declinePendingAction } from './tools.js'
+import { PendingAiActionModel } from '../models/PendingAiAction.model.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
 
 /** Same project-dedicated local replica set as the other integration tests (see
  * interview.service.test.ts) — a separate database, never touching dev data. */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TIMEZONE = 'America/New_York'
 
 function nextWeekdayAt(weekday: number, hour: number): Date {
@@ -65,6 +68,16 @@ function toolCallResult(name: string, args: Record<string, unknown>): AiCompleti
 
 function textResult(content: string): AiCompletionResult {
   return { content, toolCalls: [] }
+}
+
+/** Consequential tools only PROPOSE an action (see ai/tools.ts prepare). Asserts that exactly
+ * one proposal was produced and nothing else, then confirms it the way the UI's Confirm button
+ * does, returning the real outcome. */
+async function confirmProposed(result: ConversationResult, context: AiContext) {
+  assert.equal(result.actions.length, 1, 'expected exactly one proposed action')
+  const proposal = result.actions[0] as { type: string; actionId: string }
+  assert.equal(proposal.type, 'confirmation_required', 'a consequential tool must never execute without confirmation')
+  return confirmPendingAction(proposal.actionId, context)
 }
 
 describe('AI conversation loop', () => {
@@ -161,16 +174,19 @@ describe('AI conversation loop', () => {
       textResult('Your interview has been cancelled.'),
     ])
 
+    const guestContext: AiContext = { mode: 'guest', manageToken: legitimateToken }
     const result = await runConversation(
       [{ role: 'user', content: 'cancel my interview' }],
-      { mode: 'guest', manageToken: legitimateToken },
+      guestContext,
       TIMEZONE,
       new Date(),
       provider,
     )
 
-    assert.equal(result.actions.length, 1)
-    assert.deepEqual(result.actions[0], { type: 'interview_cancelled', interview: { id: legitimateInterview._id.toString(), status: 'cancelled' } })
+    const beforeConfirm = await InterviewModel.findById(legitimateInterview._id)
+    assert.equal(beforeConfirm?.status, 'confirmed', 'nothing may change before the human confirms')
+    const confirmed = await confirmProposed(result, guestContext)
+    assert.deepEqual(confirmed.action, { type: 'interview_cancelled', interview: { id: legitimateInterview._id.toString(), status: 'cancelled' } })
 
     const untouched = await InterviewModel.findById(otherInterview._id)
     assert.equal(untouched?.status, 'confirmed', "a different guest's interview must be untouched")
@@ -182,7 +198,7 @@ describe('AI conversation loop', () => {
     const provider = new ScriptedProvider([textResult('ok')])
     await runConversation(
       [{ role: 'user', content: 'hi' }],
-      { mode: 'user', userId: '000000000000000000000001', email: 'user-ai-test@example.com' },
+      { mode: 'user', userId: '000000000000000000000001', email: 'user-ai-test@example.com', verifiedEmail: null },
       TIMEZONE,
       new Date(),
       provider,
@@ -243,7 +259,7 @@ describe('AI conversation loop', () => {
 
       const result = await runConversation(
         [{ role: 'user', content: 'cancel that other interview' }],
-        { mode: 'user', userId: ownerUserId, email: ownerEmail },
+        { mode: 'user', userId: ownerUserId, email: ownerEmail, verifiedEmail: null },
         TIMEZONE,
         new Date(),
         provider,
@@ -260,17 +276,72 @@ describe('AI conversation loop', () => {
         toolCallResult('cancel_my_interview_by_id', { interviewId: ownInterview._id.toString() }),
         textResult('cancelled'),
       ])
+      const ownerContext: AiContext = { mode: 'user', userId: ownerUserId, email: ownerEmail, verifiedEmail: null }
       const ownResult = await runConversation(
         [{ role: 'user', content: 'cancel my interview' }],
-        { mode: 'user', userId: ownerUserId, email: ownerEmail },
+        ownerContext,
         TIMEZONE,
         new Date(),
         ownProvider,
       )
-      assert.equal(ownResult.actions.length, 1)
-      assert.deepEqual(ownResult.actions[0], { type: 'interview_cancelled', interview: { id: ownInterview._id.toString(), status: 'cancelled' } })
+      const confirmed = await confirmProposed(ownResult, ownerContext)
+      assert.deepEqual(confirmed.action, { type: 'interview_cancelled', interview: { id: ownInterview._id.toString(), status: 'cancelled' } })
+
+      // A confirmed proposal can never run a second time.
+      const replayed = ownResult.actions[0] as { actionId: string }
+      await assert.rejects(() => confirmPendingAction(replayed.actionId, ownerContext), /expired or was already handled/)
     } finally {
       await InterviewModel.deleteMany({ _id: { $in: [ownInterview._id, otherInterview._id] } })
+    }
+  })
+
+  it('a declined proposal changes nothing and can never be confirmed afterwards; only its owner can decline it', async () => {
+    const ownerUserId = new mongoose.Types.ObjectId().toString()
+    const ownerEmail = 'decline-owner@example.com'
+    const interview = await createInterview(
+      {
+        title: 'Decline test',
+        candidateName: 'Decline Owner',
+        candidateEmail: ownerEmail,
+        startAt: nextWeekdayAt(4, 15),
+        durationMinutes: 30,
+        timezone: TIMEZONE,
+        source: 'ai',
+      },
+      ownerUserId,
+    )
+    try {
+      const ownerContext: AiContext = { mode: 'user', userId: ownerUserId, email: ownerEmail, verifiedEmail: null }
+      const strangerContext: AiContext = {
+        mode: 'user',
+        userId: new mongoose.Types.ObjectId().toString(),
+        email: 'stranger@example.com',
+        verifiedEmail: null,
+      }
+      const result = await runConversation(
+        [{ role: 'user', content: 'cancel my interview' }],
+        ownerContext,
+        TIMEZONE,
+        new Date(),
+        new ScriptedProvider([
+          toolCallResult('cancel_my_interview_by_id', { interviewId: interview.interview._id.toString() }),
+          textResult('Please confirm.'),
+        ]),
+      )
+      const proposal = result.actions[0] as { type: string; actionId: string }
+      assert.equal(proposal.type, 'confirmation_required')
+
+      // A stranger's decline is a silent no-op: the owner's proposal stays pending.
+      await declinePendingAction(proposal.actionId, strangerContext)
+      const stillPending = await PendingAiActionModel.findOne({ actionId: proposal.actionId })
+      assert.equal(stillPending?.status, 'pending')
+
+      await declinePendingAction(proposal.actionId, ownerContext)
+      await assert.rejects(() => confirmPendingAction(proposal.actionId, ownerContext), /expired or was already handled/)
+      const untouched = await InterviewModel.findById(interview.interview._id)
+      assert.equal(untouched?.status, 'confirmed', 'declining must not change the interview')
+    } finally {
+      await InterviewModel.deleteOne({ _id: interview.interview._id })
     }
   })
 
@@ -331,7 +402,7 @@ describe('AI conversation loop', () => {
         ])
         const result = await runConversation(
           [{ role: 'user', content: 'book my technical interview' }],
-          { mode: 'user', userId: ownerUser._id.toString(), email: ownerUser.email },
+          { mode: 'user', userId: ownerUser._id.toString(), email: ownerUser.email, verifiedEmail: null },
           TIMEZONE,
           new Date(),
           provider,
@@ -388,7 +459,7 @@ describe('AI conversation loop', () => {
     })
 
     try {
-      const context = { mode: 'user' as const, userId: candidate._id.toString(), email: candidate.email }
+      const context = { mode: 'user' as const, userId: candidate._id.toString(), email: candidate.email, verifiedEmail: null }
 
       // Step 1: cold-start discovery ("I want to book my interview" with no prior context).
       const discoveryProvider = new ScriptedProvider([
@@ -418,8 +489,11 @@ describe('AI conversation loop', () => {
         bookProvider,
       )
 
-      assert.equal(bookResult.actions.length, 1)
-      const action = bookResult.actions[0] as { type: string; interview: { id: string; meetingUrl: string | null; status: string } }
+      const roundBeforeConfirm = await ApplicationModel.findById(application._id)
+      assert.equal(roundBeforeConfirm?.rounds[0]?.status, 'ready_to_book', 'nothing is booked until the candidate confirms')
+      const bookConfirmation = await confirmProposed(bookResult, context)
+      assert.equal(bookConfirmation.succeeded, true)
+      const action = bookConfirmation.action as { type: string; interview: { id: string; meetingUrl: string | null; status: string } }
       assert.equal(action.type, 'interview_created')
       assert.equal(action.interview.status, 'confirmed')
       assert.ok(action.interview.meetingUrl, 'a video-round booking must get an in-platform Meeting Room link, exactly like every other booking path')
@@ -513,15 +587,16 @@ describe('AI conversation loop', () => {
         toolCallResult('book_interview_round', { applicationId: first.application._id.toString(), startAt: contestedStart.toISOString() }),
         textResult('booked'),
       ])
+      const firstContext: AiContext = { mode: 'user', userId: first.candidate._id.toString(), email: first.candidate.email, verifiedEmail: null }
       const firstResult = await runConversation(
         [{ role: 'user', content: 'book it' }],
-        { mode: 'user', userId: first.candidate._id.toString(), email: first.candidate.email },
+        firstContext,
         TIMEZONE,
         new Date(),
         firstProvider,
       )
-      assert.equal(firstResult.actions.length, 1)
-      const firstAction = firstResult.actions[0] as { interview: { id: string } }
+      const firstConfirmation = await confirmProposed(firstResult, firstContext)
+      const firstAction = firstConfirmation.action as { interview: { id: string } }
 
       // Second candidate's AI tries the exact same instant — must never "fail" outright; the
       // tool result must carry alternatives for the model to offer conversationally.
@@ -529,13 +604,22 @@ describe('AI conversation loop', () => {
         toolCallResult('book_interview_round', { applicationId: second.application._id.toString(), startAt: contestedStart.toISOString() }),
         textResult('That time was just taken — here are the next available times.'),
       ])
-      await runConversation(
+      const secondContext: AiContext = { mode: 'user', userId: second.candidate._id.toString(), email: second.candidate.email, verifiedEmail: null }
+      const secondResult = await runConversation(
         [{ role: 'user', content: 'book it' }],
-        { mode: 'user', userId: second.candidate._id.toString(), email: second.candidate.email },
+        secondContext,
         TIMEZONE,
         new Date(),
         secondProvider,
       )
+      // The proposal is created (the round IS ready), but confirming it hits the conflict and
+      // reports it as an ordinary, non-fatal outcome.
+      const secondConfirmation = await confirmProposed(secondResult, secondContext)
+      assert.equal(secondConfirmation.succeeded, false)
+      assert.match(secondConfirmation.reply, /could not be completed/)
+      // Another candidate can never confirm someone else's proposal.
+      const firstProposal = firstResult.actions[0] as { actionId: string }
+      await assert.rejects(() => confirmPendingAction(firstProposal.actionId, secondContext), /expired or was already handled/)
       // The tool result (fed back to the model, not asserted on the ConversationResult here)
       // must have contained alternatives, not a bare error — proven indirectly by the second
       // round never advancing to 'scheduled'.
@@ -552,7 +636,7 @@ describe('AI conversation loop', () => {
       ])
       const strangerResult = await runConversation(
         [{ role: 'user', content: 'book the first interview' }],
-        { mode: 'user', userId: second.candidate._id.toString(), email: second.candidate.email },
+        { mode: 'user', userId: second.candidate._id.toString(), email: second.candidate.email, verifiedEmail: null },
         TIMEZONE,
         new Date(),
         strangerProvider,
@@ -616,7 +700,7 @@ describe('AI conversation loop', () => {
     })
 
     try {
-      const userContext = { mode: 'user' as const, userId: candidate._id.toString(), email: candidate.email }
+      const userContext = { mode: 'user' as const, userId: candidate._id.toString(), email: candidate.email, verifiedEmail: null }
 
       // Without applicationId, a signed-in candidate's check_availability must refuse rather
       // than silently falling back to some other calendar.
@@ -711,16 +795,20 @@ describe('AI conversation loop', () => {
         toolCallResult('book_interview_round', { startAt: nextWeekdayAtZone(5, 12, 'Asia/Kolkata').toISOString() }),
         textResult('booked'),
       ])
-      const result = await runConversation(
-        [{ role: 'user', content: 'book it' }],
-        { mode: 'user', userId: candidate._id.toString(), email: candidate.email, activeApplicationId: application._id.toString() },
-        TIMEZONE,
-        new Date(),
-        provider,
-      )
+      const hintedContext: AiContext = {
+        mode: 'user',
+        userId: candidate._id.toString(),
+        email: candidate.email,
+        verifiedEmail: null,
+        activeApplicationId: application._id.toString(),
+      }
+      const result = await runConversation([{ role: 'user', content: 'book it' }], hintedContext, TIMEZONE, new Date(), provider)
 
-      assert.equal(result.actions.length, 1)
-      const action = result.actions[0] as { interview: { id: string } }
+      // Confirmation uses a context WITHOUT the hint: the proposal stored the resolved
+      // applicationId explicitly, so it never depends on the hint surviving.
+      const { activeApplicationId: _hint, ...contextWithoutHint } = hintedContext as Extract<AiContext, { mode: 'user' }>
+      const confirmation = await confirmProposed(result, contextWithoutHint)
+      const action = confirmation.action as { interview: { id: string } }
       const advancedApplication = await ApplicationModel.findById(application._id)
       assert.equal(advancedApplication?.rounds[0]?.status, 'scheduled', 'the hinted application\'s round must be the one that got booked')
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { httpUrlSchema } from './common.validators.js'
 import { INTERVIEW_LOCATION_TYPES, INTERVIEW_SOURCES, INTERVIEW_TYPES } from '../models/Interview.model.js'
 
 /** Validated against real ICU timezone data (Intl), not a hardcoded list or string pattern. */
@@ -16,18 +17,18 @@ export const createInterviewInputSchema = z.object({
   interviewType: z.enum(INTERVIEW_TYPES).optional(),
   round: z.number().int().positive().max(50).optional(),
   locationType: z.enum(INTERVIEW_LOCATION_TYPES).optional(),
-  meetingUrl: z.string().trim().max(500).optional(),
+  meetingUrl: httpUrlSchema.optional().or(z.literal('')),
   address: z.string().trim().max(500).optional(),
   interviewerName: z.string().trim().max(200).optional(),
-  interviewerEmail: z.string().trim().toLowerCase().max(254).optional(),
+  interviewerEmail: z.string().trim().toLowerCase().max(254).pipe(z.email()).optional().or(z.literal('')),
 
   candidateName: z.string().trim().min(1).max(200),
   candidateEmail: z.string().trim().toLowerCase().max(254).pipe(z.email()),
   candidatePhone: z.string().trim().max(30).optional(),
-  candidateLinkedIn: z.string().trim().max(300).optional(),
-  candidateGithub: z.string().trim().max(300).optional(),
-  candidatePortfolioUrl: z.string().trim().max(300).optional(),
-  candidateResumeUrl: z.string().trim().max(500).optional(),
+  candidateLinkedIn: httpUrlSchema.optional().or(z.literal('')),
+  candidateGithub: httpUrlSchema.optional().or(z.literal('')),
+  candidatePortfolioUrl: httpUrlSchema.optional().or(z.literal('')),
+  candidateResumeUrl: httpUrlSchema.optional().or(z.literal('')),
   candidateNotes: z.string().trim().max(2000).optional(),
 
   startAt: z.coerce.date(),
@@ -42,6 +43,14 @@ export type CreateInterviewInput = z.infer<typeof createInterviewInputSchema>
  * never be trusted to declare its own provenance; the controller hardcodes `source: 'public'`
  * regardless of anything in the request body. */
 export const publicCreateInterviewInputSchema = createInterviewInputSchema.omit({ source: true })
+
+/** What an ANONYMOUS caller may submit (legacy guest booking, when enabled). Interviewer
+ * fields are omitted: accepting an arbitrary `interviewerEmail` from the public would let
+ * anyone make this server send email to any address they choose. */
+export const anonymousCreateInterviewInputSchema = publicCreateInterviewInputSchema.omit({
+  interviewerName: true,
+  interviewerEmail: true,
+})
 export type PublicCreateInterviewInput = z.infer<typeof publicCreateInterviewInputSchema>
 
 export const rescheduleInterviewInputSchema = z.object({

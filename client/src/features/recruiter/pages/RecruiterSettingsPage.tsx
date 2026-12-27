@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, CalendarClock, KeyRound, LogOut, UserRound } from 'lucide-react'
 import { RecruiterLayout } from '@/components/layout/RecruiterLayout'
 import { useUserSession } from '@/features/auth/hooks/useUserSession'
+import { AccountSecuritySection } from '@/features/settings/components/AccountSecuritySection'
 import { changePassword, logoutUser, updateProfile } from '@/features/auth/api/authApi'
 import {
   fetchRecruiterCompany,
@@ -628,6 +629,8 @@ export function RecruiterSettingsPage() {
             Log out
           </Button>
         </section>
+
+        {session.data?.user && <AccountSecuritySection user={session.data.user} />}
       </div>
     </RecruiterLayout>
   )

@@ -3,7 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { Briefcase, CalendarClock, Sparkles, UserSearch, Users } from 'lucide-react'
 import { RecruiterLayout } from '@/components/layout/RecruiterLayout'
-import { sendRecruiterAiChat, type ConversationTurn } from '@/features/ai/api/aiApi'
+import { sendRecruiterAiChat, type AiAction, type AiConfirmationResponse, type ConversationTurn } from '@/features/ai/api/aiApi'
+import { ActionConfirmationCard } from '@/features/ai/components/ActionConfirmationCard'
 import { useRecruiterApplications } from '@/features/recruiter/hooks/useRecruiterApplications'
 import { ApiError, ApiRateLimitedError } from '@/lib/apiClient'
 
@@ -28,6 +29,8 @@ const SUGGESTIONS = [
 
 export function RecruiterAiPage() {
   const [history, setHistory] = useState<ConversationTurn[]>([])
+  // Proposed actions awaiting confirmation, keyed by the assistant turn that proposed them.
+  const [actionsByTurn, setActionsByTurn] = useState<Record<number, AiAction[]>>({})
   const [draft, setDraft] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
@@ -43,7 +46,14 @@ export function RecruiterAiPage() {
       sendRecruiterAiChat(nextHistory, Intl.DateTimeFormat().resolvedOptions().timeZone),
     onSuccess: (data) => {
       setErrorMessage(null)
-      setHistory((prev) => [...prev, { role: 'assistant', content: data.reply }])
+      setHistory((prev) => {
+        const next: ConversationTurn[] = [...prev, { role: 'assistant', content: data.reply }]
+        if (data.actions.length > 0) {
+          const turnIndex = next.length - 1
+          setActionsByTurn((prevActions) => ({ ...prevActions, [turnIndex]: data.actions }))
+        }
+        return next
+      })
       const changed = data.actions.some((action) => action.type === 'application_updated' || action.type === 'blocked_slot_created')
       if (changed) {
         queryClient.invalidateQueries({ queryKey: ['job-applications'] })
@@ -61,6 +71,15 @@ export function RecruiterAiPage() {
       setErrorMessage(error instanceof ApiError ? error.message : 'The assistant is unavailable right now.')
     },
   })
+
+  function handleConfirmationResolved(result: AiConfirmationResponse | null) {
+    if (!result) return
+    setHistory((prev) => [...prev, { role: 'assistant', content: result.reply }])
+    if (result.succeeded) {
+      queryClient.invalidateQueries({ queryKey: ['job-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['calendar'] })
+    }
+  }
 
   function sendPrompt(content: string) {
     if (mutation.isPending || !content.trim()) return
@@ -121,19 +140,25 @@ export function RecruiterAiPage() {
             </div>
           )}
           {history.map((turn, index) => (
-            <motion.p
-              key={index}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
-              className={
-                turn.role === 'user'
-                  ? 'max-w-[85%] self-end rounded-lg bg-amber-100 px-3 py-2 text-sm text-ink-900'
-                  : 'max-w-[85%] self-start rounded-lg bg-paper-100 px-3 py-2 text-sm text-ink-900'
-              }
-            >
-              {turn.content}
-            </motion.p>
+            <div key={index} className={turn.role === 'user' ? 'flex flex-col self-end' : 'flex flex-col self-start'}>
+              <motion.p
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2 }}
+                className={
+                  turn.role === 'user'
+                    ? 'max-w-[85%] self-end rounded-lg bg-amber-100 px-3 py-2 text-sm text-ink-900'
+                    : 'max-w-[85%] self-start rounded-lg bg-paper-100 px-3 py-2 text-sm text-ink-900'
+                }
+              >
+                {turn.content}
+              </motion.p>
+              {actionsByTurn[index]
+                ?.filter((action): action is Extract<AiAction, { type: 'confirmation_required' }> => action.type === 'confirmation_required')
+                .map((action) => (
+                  <ActionConfirmationCard key={action.actionId} action={action} scope="recruiter" onResolved={handleConfirmationResolved} />
+                ))}
+            </div>
           ))}
           {mutation.isPending && (
             <p className="flex items-center gap-1.5 self-start text-sm text-ink-500" aria-hidden="true">

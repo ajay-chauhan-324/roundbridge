@@ -330,7 +330,7 @@ export async function recordRoundOutcome(
 /** The single round a candidate may currently act on — never an arbitrary one (CLAUDE.md's
  * core rule). Shared by scheduleApplicationInterview and getApplicationRoundAvailability so
  * both agree on exactly which round "book now" refers to. */
-function getReadyToBookRound(application: ApplicationDocument): ApplicationDocument['rounds'][number] {
+export function getReadyToBookRound(application: ApplicationDocument): ApplicationDocument['rounds'][number] {
   const round = application.rounds.find((candidate) => candidate.status === 'ready_to_book')
   if (!round) {
     throw new AppError('INVALID_STATE', 'This application has no interview round ready to book.', 400)

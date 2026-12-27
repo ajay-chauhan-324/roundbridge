@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge'
 import { SkillChip } from '@/components/ui/SkillChip'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { safeHref } from '@/lib/safeHref'
 
 export function CompanyProfilePage() {
   const { id = '' } = useParams<{ id: string }>()
@@ -58,7 +59,7 @@ export function CompanyProfilePage() {
             <div className="mt-2 flex flex-wrap gap-2">
               {company.website && (
                 <a
-                  href={company.website}
+                  href={safeHref(company.website)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-pill border border-hairline px-3 text-xs font-medium text-ink-700 hover:text-ink-900"
@@ -69,7 +70,7 @@ export function CompanyProfilePage() {
               )}
               {company.linkedIn && (
                 <a
-                  href={company.linkedIn}
+                  href={safeHref(company.linkedIn)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex min-h-8 items-center gap-1.5 rounded-pill border border-hairline px-3 text-xs font-medium text-ink-700 hover:text-ink-900"

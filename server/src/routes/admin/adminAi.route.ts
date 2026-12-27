@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
+import { createAiActionHandlers } from '../../controllers/aiActions.controller.js'
 import { postAdminAiChat } from '../../controllers/admin/adminAi.controller.js'
 import { requireAdminAuth } from '../../middleware/adminAuth.js'
 
@@ -16,3 +17,7 @@ const aiChatRateLimit = rateLimit({
 
 adminAiRouter.use(requireAdminAuth)
 adminAiRouter.post('/chat', aiChatRateLimit, postAdminAiChat)
+
+const adminActions = createAiActionHandlers('admin')
+adminAiRouter.post('/actions/:actionId/confirm', aiChatRateLimit, adminActions.confirm)
+adminAiRouter.post('/actions/:actionId/decline', aiChatRateLimit, adminActions.decline)

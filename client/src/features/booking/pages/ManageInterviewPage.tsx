@@ -13,6 +13,7 @@ import { ApiError } from '@/lib/apiClient'
 import { formatClockFromDate } from '@/features/calendar/lib/layout'
 import { StandaloneCard } from '@/components/layout/StandaloneCard'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { safeHref } from '@/lib/safeHref'
 
 const RESCHEDULE_SEARCH_DAYS = 14
 const JOIN_WINDOW_MINUTES_BEFORE = 15
@@ -172,7 +173,7 @@ export function ManageInterviewPage() {
         <div className="mt-3 rounded-md border border-hairline bg-paper-100 p-3">
           {canJoinNow ? (
             <a
-              href={interview.meetingUrl}
+              href={safeHref(interview.meetingUrl)}
               target="_blank"
               rel="noreferrer"
               className="flex min-h-11 items-center justify-center rounded-pill border border-amber-600 bg-amber-100 px-4 text-sm font-medium text-ink-900 hover:bg-amber-100/70"
@@ -182,7 +183,7 @@ export function ManageInterviewPage() {
           ) : (
             <p className="text-sm text-ink-700">
               Meeting link:{' '}
-              <a href={interview.meetingUrl} className="break-all text-amber-600 underline" target="_blank" rel="noreferrer">
+              <a href={safeHref(interview.meetingUrl)} className="break-all text-amber-600 underline" target="_blank" rel="noreferrer">
                 {interview.meetingUrl}
               </a>
             </p>

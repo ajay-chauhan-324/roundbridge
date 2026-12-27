@@ -58,6 +58,7 @@ function toEventPayload(interview: InterviewDocument) {
     startAt: interview.startAt,
     endAt: interview.endAt,
     status: interview.status as 'pending' | 'confirmed' | 'cancelled',
+    recruiterScoped: Boolean(interview.recruiterId),
   }
 }
 
@@ -425,10 +426,18 @@ export async function listInterviewsForCandidate(candidateEmail: string): Promis
 /** "My interviews" (CLAUDE.md's user-auth phase): matches both interviews booked while signed
  * in (userId) and interviews booked as a guest with the same email before/without an account
  * (candidateEmail) — the additive, non-migrating link between the two (see Interview.model.ts). */
-export async function listInterviewsForUser(userId: string, email: string): Promise<InterviewDocument[]> {
-  return InterviewModel.find({
-    $or: [{ userId }, { candidateEmail: email.trim().toLowerCase() }],
-  }).sort({ startAt: -1 })
+export async function listInterviewsForUser(userId: string, verifiedEmail: string | null): Promise<InterviewDocument[]> {
+  return InterviewModel.find(ownershipFilter(userId, verifiedEmail)).sort({ startAt: -1 })
+}
+
+/** Ownership = linked by userId, OR booked under the account's email — but the email link is
+ * only honored once the account has PROVEN it controls that address (emailVerifiedAt). Without
+ * that, anyone could register with someone else's email and inherit their guest interviews.
+ * Callers pass `verifiedEmailOf(user)` (userAuth.ts), which is null for unverified accounts. */
+function ownershipFilter(userId: string, verifiedEmail: string | null): Record<string, unknown> {
+  const clauses: Record<string, unknown>[] = [{ userId }]
+  if (verifiedEmail) clauses.push({ candidateEmail: verifiedEmail.trim().toLowerCase() })
+  return { $or: clauses }
 }
 
 /** The recruiter's own calendar (CLAUDE.md §3): every interview booked against one of this
@@ -462,13 +471,10 @@ export async function getInterviewOwnedByRecruiter(recruiterId: string, intervie
 export async function findInterviewOwnedByUser(
   interviewId: string,
   userId: string,
-  email: string,
+  verifiedEmail: string | null,
 ): Promise<InterviewDocument | null> {
   if (!isValidObjectId(interviewId)) return null
-  return InterviewModel.findOne({
-    _id: interviewId,
-    $or: [{ userId }, { candidateEmail: email.trim().toLowerCase() }],
-  })
+  return InterviewModel.findOne({ _id: interviewId, ...ownershipFilter(userId, verifiedEmail) })
 }
 
 /** Looked up by meetingId (the public path segment of meetingUrl, /meeting/:meetingId) rather

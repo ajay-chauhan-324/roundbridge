@@ -1,42 +1,38 @@
 import type { NextFunction, Request, Response } from 'express'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import { AdminUserModel } from '../../models/AdminUser.model.js'
-import { env } from '../../config/env.js'
 import { AppError } from '../../middleware/errorHandler.js'
-import { ADMIN_SESSION_COOKIE, ADMIN_SESSION_DURATION_MS } from '../../middleware/adminAuth.js'
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_DURATION_MS,
+  sessionCookieOptions,
+  signAdminSession,
+} from '../../services/session.service.js'
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   password: z.string().min(1),
 })
 
-function setSessionCookie(res: Response, token: string) {
-  // See auth.controller.ts's setSessionCookie for why 'none'/'secure' are tied together
-  // and gated on production rather than a separate flag.
-  res.cookie(ADMIN_SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
-    maxAge: ADMIN_SESSION_DURATION_MS,
-  })
-}
+// See auth.controller.ts: equalizes timing between "no such admin" and "wrong password".
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(`dummy-${Math.random()}`, 12)
 
 export async function postLogin(req: Request, res: Response, next: NextFunction) {
   try {
     const { email, password } = loginSchema.parse(req.body)
 
     const admin = await AdminUserModel.findOne({ email })
+    const passwordMatches = await bcrypt.compare(password, admin?.passwordHash ?? DUMMY_PASSWORD_HASH)
     // Same error for "no such admin" and "wrong password" — don't reveal which.
-    if (!admin || !(await bcrypt.compare(password, admin.passwordHash))) {
+    if (!admin || !passwordMatches) {
       throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password.', 401)
     }
 
-    const token = jwt.sign({ adminId: admin._id.toString(), email: admin.email }, env.JWT_SECRET, {
-      expiresIn: '12h',
+    res.cookie(ADMIN_SESSION_COOKIE, signAdminSession(admin), {
+      ...sessionCookieOptions(),
+      maxAge: ADMIN_SESSION_DURATION_MS,
     })
-    setSessionCookie(res, token)
     res.status(200).json({ admin: { email: admin.email } })
   } catch (error) {
     next(error)
@@ -44,7 +40,7 @@ export async function postLogin(req: Request, res: Response, next: NextFunction)
 }
 
 export function postLogout(_req: Request, res: Response) {
-  res.clearCookie(ADMIN_SESSION_COOKIE)
+  res.clearCookie(ADMIN_SESSION_COOKIE, sessionCookieOptions())
   res.status(200).json({ ok: true })
 }
 

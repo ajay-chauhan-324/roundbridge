@@ -40,6 +40,9 @@ export async function getPublicCalendarView(from: Date, to: Date): Promise<Publi
 
   const [interviews, blockedSlots] = await Promise.all([
     InterviewModel.find({
+      // Legacy single-calendar bookings only: per-recruiter (recruitment-pipeline) busy time
+      // is private to that recruiter and must not be exposed on this unauthenticated view.
+      recruiterId: null,
       status: { $in: ['pending', 'confirmed'] },
       startAt: { $lt: to },
       endAt: { $gt: from },

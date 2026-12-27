@@ -1,12 +1,16 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
 import {
+  deleteMe,
   getMe,
   patchMe,
   postChangePassword,
   postLogin,
   postLogout,
   postRegister,
+  postRequestMyVerification,
+  postResendVerification,
+  postVerifyEmail,
 } from '../controllers/auth.controller.js'
 import { requireUserAuth } from '../middleware/userAuth.js'
 
@@ -40,7 +44,28 @@ const changePasswordRateLimit = rateLimit({
   legacyHeaders: false,
 })
 
+// Verification links are 256-bit random tokens (not guessable); this limits scripted abuse
+// and, for resend, how many emails one client can make the server send.
+const verificationRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+
+// Irreversible and password-confirmed — limited like every other credential check.
+const deleteAccountRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+
 authRouter.post('/register', registerRateLimit, postRegister)
+authRouter.post('/verify-email', verificationRateLimit, postVerifyEmail)
+authRouter.post('/resend-verification', verificationRateLimit, postResendVerification)
+authRouter.post('/me/verification-email', requireUserAuth, verificationRateLimit, postRequestMyVerification)
+authRouter.delete('/me', requireUserAuth, deleteAccountRateLimit, deleteMe)
 authRouter.post('/login', loginRateLimit, postLogin)
 authRouter.post('/logout', postLogout)
 authRouter.get('/me', requireUserAuth, getMe)

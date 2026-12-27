@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer'
 import { env } from '../../config/env.js'
+import { maskEmail } from '../../utils/redact.js'
 
 export interface NotificationMessage {
   to: string
@@ -12,13 +13,24 @@ export interface NotificationTransport {
 }
 
 /**
- * The credential-free default (CLAUDE.md §23 "do not over-engineer... keep future queue
+ * The credential-free default. In development full messages are printed so their content can
+ * be checked without an SMTP provider; in production only masked metadata is logged.
+ *
+ * Original rationale (CLAUDE.md §23 "do not over-engineer... keep future queue
  * integration possible"). No SMTP provider is configured for this project — rather than
  * block Phase 10 on a credential the way Phase 7 (AI) is blocked on an API key, real email
  * content is logged in full so its correctness is still verifiable without one.
  */
 export class ConsoleNotificationTransport implements NotificationTransport {
+  constructor(private readonly logBodies: boolean = env.NODE_ENV !== 'production') {}
+
   async send(message: NotificationMessage): Promise<void> {
+    if (!this.logBodies) {
+      // Production without SMTP: bodies contain personal data and bearer links (manage
+      // links, verification links) and must never reach log storage. Metadata only.
+      console.log(`[notification] (not delivered: SMTP not configured) to=${maskEmail(message.to)} subject="${message.subject}"`)
+      return
+    }
     console.log(`[notification] to=${message.to} subject="${message.subject}"`)
     console.log(message.body)
   }

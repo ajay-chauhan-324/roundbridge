@@ -4,6 +4,9 @@ import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
 import { createApp } from '../app.js'
 import { UserModel } from '../models/User.model.js'
+import { TEST_MONGODB_URI } from '../test/testDatabase.js'
+import { extractCookie, registerAccount } from '../test/httpHelpers.js'
+import { issueEmailVerificationToken } from '../services/emailVerification.service.js'
 
 /**
  * HTTP-level tests for candidate/user authentication — mirrors adminAuth.test.ts's approach
@@ -11,19 +14,12 @@ import { UserModel } from '../models/User.model.js'
  * self-service `user_session` auth system (userAuth.ts), which must remain fully independent
  * from admin auth (CLAUDE.md: "without weakening the existing admin authentication").
  */
-const TEST_MONGODB_URI = 'mongodb://127.0.0.1:27018/booking_system_test?replicaSet=rs0'
 const TEST_PORT = 4096
 const BASE_URL = `http://localhost:${TEST_PORT}`
 
 let server: http.Server
 const testEmail = 'user-auth-test@example.com'
 const testPassword = 'a-reasonable-test-password1'
-
-function extractCookie(response: Response): string {
-  const setCookie = response.headers.get('set-cookie')
-  assert.ok(setCookie, 'expected a Set-Cookie header')
-  return setCookie.split(';')[0] ?? ''
-}
 
 describe('candidate/user authentication', () => {
   before(async () => {
@@ -50,28 +46,80 @@ describe('candidate/user authentication', () => {
     assert.equal(response.status, 400)
   })
 
-  it('registers a new candidate account and sets a user_session cookie distinct from admin_session', async () => {
-    const response = await fetch(`${BASE_URL}/api/v1/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Test Candidate', email: testEmail, password: testPassword, timezone: 'America/New_York' }),
+  it('registration responds 202 with no session until the email is verified', async () => {
+    const response = await registerAccount(BASE_URL, {
+      name: 'Test Candidate',
+      email: testEmail,
+      password: testPassword,
+      timezone: 'America/New_York',
     })
-    assert.equal(response.status, 201)
-    const cookie = extractCookie(response)
-    assert.match(cookie, /^user_session=/)
-
-    const body = (await response.json()) as { user: { email: string; name: string } }
-    assert.equal(body.user.email, testEmail)
-    assert.equal(body.user.name, 'Test Candidate')
+    assert.equal(response.status, 202)
+    assert.equal(response.headers.get('set-cookie'), null, 'no session may be issued before verification')
+    const body = (await response.json()) as { status: string }
+    assert.equal(body.status, 'verification_required')
   })
 
-  it('rejects a duplicate registration for the same email', async () => {
-    const response = await fetch(`${BASE_URL}/api/v1/auth/register`, {
+  it('a duplicate registration gets the identical response (no account enumeration)', async () => {
+    // The first registration is still pending verification, so this one replaces it — the
+    // person who controls the inbox can always claim the address.
+    const response = await registerAccount(BASE_URL, {
+      name: 'Test Candidate',
+      email: testEmail,
+      password: testPassword,
+      timezone: 'America/New_York',
+    })
+    assert.equal(response.status, 202)
+    const body = (await response.json()) as { status: string }
+    assert.equal(body.status, 'verification_required')
+  })
+
+  it('login with the correct password is refused until the email is verified', async () => {
+    const response = await fetch(`${BASE_URL}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Dup', email: testEmail, password: testPassword, timezone: 'America/New_York' }),
+      body: JSON.stringify({ email: testEmail, password: testPassword }),
     })
-    assert.equal(response.status, 409)
+    assert.equal(response.status, 403)
+    const body = (await response.json()) as { error: { code: string } }
+    assert.equal(body.error.code, 'EMAIL_NOT_VERIFIED')
+  })
+
+  it('a verification token signs the user in once and cannot be reused', async () => {
+    const user = await UserModel.findOne({ email: testEmail })
+    assert.ok(user)
+    const rawToken = await issueEmailVerificationToken(user._id.toString())
+
+    const first = await fetch(`${BASE_URL}/api/v1/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: rawToken }),
+    })
+    assert.equal(first.status, 200)
+    assert.match(extractCookie(first), /^user_session=/)
+    const body = (await first.json()) as { user: { email: string; emailVerified: boolean } }
+    assert.equal(body.user.email, testEmail)
+    assert.equal(body.user.emailVerified, true)
+
+    const reuse = await fetch(`${BASE_URL}/api/v1/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: rawToken }),
+    })
+    assert.equal(reuse.status, 400)
+  })
+
+  it('a duplicate registration for a VERIFIED account still gets the identical 202 and changes nothing', async () => {
+    const before = await UserModel.findOne({ email: testEmail })
+    const response = await registerAccount(BASE_URL, {
+      name: 'Attacker',
+      email: testEmail,
+      password: 'another-password-123',
+      timezone: 'America/New_York',
+    })
+    assert.equal(response.status, 202)
+    const afterAttempt = await UserModel.findOne({ email: testEmail })
+    assert.equal(afterAttempt?.passwordHash, before?.passwordHash)
+    assert.equal(afterAttempt?.name, 'Test Candidate')
   })
 
   it('rejects a protected route with no session cookie at all', async () => {

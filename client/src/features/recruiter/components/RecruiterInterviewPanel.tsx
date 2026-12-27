@@ -13,6 +13,7 @@ import {
   type RecruiterInterview,
 } from '@/features/recruiter/api/recruiterApi'
 import { ApiError } from '@/lib/apiClient'
+import { safeHref } from '@/lib/safeHref'
 
 const INTERVIEW_TYPE_LABEL: Record<string, string> = {
   hr_screening: 'HR Screening',
@@ -117,7 +118,7 @@ export function RecruiterInterviewPanel({ interview, onClose }: { interview: Rec
           <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-700">
             <LocationIcon size={13} aria-hidden="true" />
             {interview.locationType === 'video' && interview.meetingUrl && (
-              <a href={interview.meetingUrl} target="_blank" rel="noreferrer" className="text-amber-600 underline">
+              <a href={safeHref(interview.meetingUrl)} target="_blank" rel="noreferrer" className="text-amber-600 underline">
                 Join interview
               </a>
             )}

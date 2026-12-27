@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { DateTime } from 'luxon'
 import { connectDb, disconnectDb } from '../config/db.js'
+import { env } from '../config/env.js'
+import { assertSafeForSyntheticData } from '../utils/databaseSafety.js'
 import { UserModel } from '../models/User.model.js'
 import { CompanyModel } from '../models/Company.model.js'
 import { JobModel } from '../models/Job.model.js'
@@ -1117,6 +1119,8 @@ async function seed(): Promise<void> {
 
 async function main() {
   const shouldRemove = process.argv.includes('--remove')
+  // Synthetic accounts with a shared, published password must never reach a real database.
+  assertSafeForSyntheticData(env.MONGODB_URI, env.NODE_ENV)
   await connectDb()
   try {
     if (shouldRemove) {

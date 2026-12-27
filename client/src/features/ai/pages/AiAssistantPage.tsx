@@ -5,11 +5,13 @@ import { motion } from 'motion/react'
 import { Calendar, CalendarPlus, Check, FileText, Search, Sparkles, TrendingUp, Video } from 'lucide-react'
 import { AuthenticatedLayout } from '@/components/layout/AuthenticatedLayout'
 import { Button } from '@/components/ui/Button'
-import { sendUserAiChat, type AiAction, type ConversationTurn } from '@/features/ai/api/aiApi'
+import { sendUserAiChat, type AiAction, type AiConfirmationResponse, type ConversationTurn } from '@/features/ai/api/aiApi'
+import { ActionConfirmationCard } from '@/features/ai/components/ActionConfirmationCard'
 import { fetchMyApplications } from '@/features/applications/api/applicationsApi'
 import { fetchMyInterviews } from '@/features/interviews/api/myInterviewsApi'
 import { formatClockInTimeZone } from '@/features/calendar/lib/layout'
 import { ApiError, ApiRateLimitedError } from '@/lib/apiClient'
+import { safeHref } from '@/lib/safeHref'
 
 /** The AI provider's free-tier daily quota resets at a specific time, not "in a moment" —
  * telling the candidate the real wait avoids them retrying uselessly for hours. */
@@ -66,7 +68,7 @@ function BookingConfirmationCard({ action }: { action: Extract<AiAction, { type:
       )}
       <div className="mt-0.5 flex flex-wrap items-center gap-2">
         {interview.meetingUrl && (
-          <a href={interview.meetingUrl} target="_blank" rel="noreferrer">
+          <a href={safeHref(interview.meetingUrl)} target="_blank" rel="noreferrer">
             <Button variant="primary" size="sm">
               <Video size={12} aria-hidden="true" />
               Join interview
@@ -161,6 +163,25 @@ export function AiAssistantPage() {
     },
   })
 
+  // A confirmed action's outcome is appended as an assistant turn, so it also becomes part
+  // of the conversation the model sees on the next message.
+  function handleConfirmationResolved(result: AiConfirmationResponse | null) {
+    if (!result) return
+    setHistory((prev) => {
+      const next: ConversationTurn[] = [...prev, { role: 'assistant', content: result.reply }]
+      if (result.actions.length > 0) {
+        const turnIndex = next.length - 1
+        setActionsByTurn((prevActions) => ({ ...prevActions, [turnIndex]: result.actions }))
+      }
+      return next
+    })
+    if (result.succeeded) {
+      queryClient.invalidateQueries({ queryKey: ['my-interviews'] })
+      queryClient.invalidateQueries({ queryKey: ['my-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['calendar'] })
+    }
+  }
+
   function sendPrompt(content: string) {
     if (isSending || !content.trim()) return
     const nextHistory: ConversationTurn[] = [...history, { role: 'user', content: content.trim() }]
@@ -250,6 +271,11 @@ export function AiAssistantPage() {
                   {turn.content}
                 </motion.p>
                 {bookingAction && <BookingConfirmationCard action={bookingAction} />}
+                {actionsByTurn[index]
+                  ?.filter((action): action is Extract<AiAction, { type: 'confirmation_required' }> => action.type === 'confirmation_required')
+                  .map((action) => (
+                    <ActionConfirmationCard key={action.actionId} action={action} scope="my" onResolved={handleConfirmationResolved} />
+                  ))}
               </div>
             )
           })}

@@ -1,8 +1,11 @@
+import crypto from 'node:crypto'
 import { z } from 'zod'
+import { DateTime } from 'luxon'
 import {
   cancelInterview,
   createInterview,
   findInterviewOwnedByUser,
+  getInterviewById,
   getInterviewByToken,
   getInterviewOwnedByRecruiter,
   listInterviewsForRecruiter,
@@ -28,6 +31,7 @@ import {
   getApplicationForRecruiter,
   listApplicationsForCandidate,
   listApplicationsForRecruiter,
+  getReadyToBookRound,
   scheduleApplicationInterview,
   updateApplicationStatus,
 } from '../services/application.service.js'
@@ -37,6 +41,7 @@ import { INTERVIEW_TYPES } from '../models/Interview.model.js'
 import { EXPERIENCE_LEVELS } from '../models/User.model.js'
 import { FIXED_SCHEDULE_TIMEZONE } from '../config/scheduleDefaults.js'
 import { AppError } from '../middleware/errorHandler.js'
+import { PendingAiActionModel } from '../models/PendingAiAction.model.js'
 import type { AiContext } from './aiContext.js'
 import type { AiToolCall, AiToolDefinition } from './providers/types.js'
 
@@ -48,11 +53,28 @@ interface ToolExecutionOutcome {
   action?: Record<string, unknown>
 }
 
+interface PreparedAction {
+  /** One plain-language sentence shown to the human on the confirmation card. */
+  summary: string
+  /** The exact arguments that will be executed on confirmation (normalized — e.g. an
+   * applicationId resolved from the conversation hint is made explicit). */
+  args: unknown
+}
+
 interface ToolDefinitionInternal {
   contexts: Array<AiContext['mode']>
   definition: AiToolDefinition
   argsSchema: z.ZodType
   handler: (args: unknown, context: AiContext) => Promise<ToolExecutionOutcome>
+  /**
+   * Present on every CONSEQUENTIAL tool (anything that books, moves, cancels, changes an
+   * application's status, or blocks time). When the model calls such a tool, nothing is
+   * executed: `prepare` verifies authorization and builds a human-readable summary, the
+   * proposal is stored, and the UI shows a Confirm/Cancel card. `handler` only runs from
+   * confirmPendingAction(), which the user triggers explicitly. Authorization is checked in
+   * `prepare` AND again inside `handler` at confirmation time.
+   */
+  prepare?: (args: unknown, context: AiContext) => Promise<PreparedAction>
 }
 
 const MAX_SLOTS_RETURNED = 8
@@ -109,7 +131,7 @@ async function resolveUserInterviewOrThrow(context: AiContext, interviewId: stri
   if (context.mode !== 'user') {
     throw new NotFoundError('No interview is associated with this conversation.')
   }
-  const interview = await findInterviewOwnedByUser(interviewId, context.userId, context.email)
+  const interview = await findInterviewOwnedByUser(interviewId, context.userId, context.verifiedEmail)
   if (!interview) throw new InterviewNotFoundError()
   return interview
 }
@@ -233,6 +255,148 @@ const updateApplicationStatusArgsSchema = z.object({
   status: z.enum(MANUAL_APPLICATION_STATUSES),
 })
 
+
+// ---------------------------------------------------------------------------------------
+// Confirmation step for consequential tools (see ToolDefinitionInternal.prepare).
+// ---------------------------------------------------------------------------------------
+
+const PENDING_ACTION_TTL_MS = 10 * 60 * 1000
+
+function formatWhen(date: Date, timezone: string): string {
+  return DateTime.fromJSDate(date, { zone: timezone }).toFormat("cccc, LLL d 'at' h:mm a (ZZZZ)")
+}
+
+function ownerKeyFor(context: AiContext): string {
+  switch (context.mode) {
+    case 'user':
+      return `user:${context.userId}`
+    case 'recruiter':
+      return `recruiter:${context.userId}`
+    case 'admin':
+      return `admin:${context.adminId}`
+    case 'guest':
+      return context.manageToken
+        ? `guest:${crypto.createHash('sha256').update(context.manageToken).digest('hex')}`
+        : 'guest:anonymous'
+  }
+}
+
+async function prepareScheduleInterview(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = { ...(rawArgs as z.infer<typeof scheduleInterviewArgsSchema>) }
+  if (context.mode === 'guest') {
+    // An anonymous guest may never choose who the server emails as "the interviewer".
+    delete args.interviewerName
+    delete args.interviewerEmail
+  }
+  return {
+    summary: `Book "${args.title}" for ${args.candidateName} on ${formatWhen(args.startAt, FIXED_SCHEDULE_TIMEZONE)}, ${args.durationMinutes} minutes.`,
+    args,
+  }
+}
+
+async function prepareGuestReschedule(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof rescheduleArgsSchema>
+  const interview = await resolveGuestInterviewOrThrow(context)
+  return { summary: `Move "${interview.title}" to ${formatWhen(args.newStart, interview.timezone)}.`, args }
+}
+
+async function prepareGuestCancel(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const interview = await resolveGuestInterviewOrThrow(context)
+  return { summary: `Cancel "${interview.title}" on ${formatWhen(interview.startAt, interview.timezone)}.`, args: rawArgs }
+}
+
+async function prepareUserReschedule(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof userRescheduleArgsSchema>
+  const interview = await resolveUserInterviewOrThrow(context, args.interviewId)
+  return {
+    summary: `Move your interview "${interview.title}" from ${formatWhen(interview.startAt, interview.timezone)} to ${formatWhen(args.newStart, interview.timezone)}.`,
+    args,
+  }
+}
+
+async function prepareUserCancel(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof userInterviewIdArgsSchema>
+  const interview = await resolveUserInterviewOrThrow(context, args.interviewId)
+  return { summary: `Cancel your interview "${interview.title}" on ${formatWhen(interview.startAt, interview.timezone)}.`, args }
+}
+
+async function prepareBookRound(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof bookInterviewRoundArgsSchema>
+  if (context.mode !== 'user') throw new NotFoundError('Not available in this conversation.')
+  const applicationId = resolveApplicationId(context, args.applicationId)
+  if (!applicationId) {
+    throw new BookingValidationError("Which application is this for? Call find_bookable_interview_rounds first if you're not sure.")
+  }
+  const application = await getApplicationForCandidate(context.userId, applicationId)
+  const round = getReadyToBookRound(application)
+  const job = await JobModel.findById(application.jobId).select('title recruiterId')
+  if (!job) throw new NotFoundError('Job not found.')
+  const timezone = await getEffectiveTimezone(job.recruiterId.toString())
+  return {
+    summary: `Book "${round.title}" (${round.durationMinutes} min) for ${job.title} on ${formatWhen(args.startAt, timezone)}.`,
+    args: { ...args, applicationId },
+  }
+}
+
+async function prepareAdminReschedule(rawArgs: unknown): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof adminRescheduleArgsSchema>
+  const interview = await getInterviewById(args.interviewId)
+  if (!interview) throw new InterviewNotFoundError()
+  return {
+    summary: `Move "${interview.title}" (${interview.candidateName}) to ${formatWhen(args.newStart, interview.timezone)}.`,
+    args,
+  }
+}
+
+async function prepareAdminCancel(rawArgs: unknown): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof adminCancelArgsSchema>
+  const interview = await getInterviewById(args.interviewId)
+  if (!interview) throw new InterviewNotFoundError()
+  return {
+    summary: `Cancel "${interview.title}" (${interview.candidateName}) on ${formatWhen(interview.startAt, interview.timezone)}.`,
+    args,
+  }
+}
+
+async function prepareBlockedSlot(rawArgs: unknown): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof blockedSlotInputSchema>
+  return {
+    summary: `Block "${args.label}" from ${formatWhen(args.startAt, FIXED_SCHEDULE_TIMEZONE)} to ${formatWhen(args.endAt, FIXED_SCHEDULE_TIMEZONE)}.`,
+    args,
+  }
+}
+
+async function prepareRecruiterReschedule(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof recruiterRescheduleArgsSchema>
+  if (context.mode !== 'recruiter') throw new NotFoundError('Not available in this conversation.')
+  const interview = await getInterviewOwnedByRecruiter(context.userId, args.interviewId)
+  return {
+    summary: `Move "${interview.title}" with ${interview.candidateName} from ${formatWhen(interview.startAt, interview.timezone)} to ${formatWhen(args.newStart, interview.timezone)}.`,
+    args,
+  }
+}
+
+async function prepareRecruiterCancel(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof recruiterInterviewIdArgsSchema>
+  if (context.mode !== 'recruiter') throw new NotFoundError('Not available in this conversation.')
+  const interview = await getInterviewOwnedByRecruiter(context.userId, args.interviewId)
+  return {
+    summary: `Cancel "${interview.title}" with ${interview.candidateName} on ${formatWhen(interview.startAt, interview.timezone)}.`,
+    args,
+  }
+}
+
+async function prepareApplicationStatus(rawArgs: unknown, context: AiContext): Promise<PreparedAction> {
+  const args = rawArgs as z.infer<typeof updateApplicationStatusArgsSchema>
+  if (context.mode !== 'recruiter') throw new NotFoundError('Not available in this conversation.')
+  const application = await getApplicationForRecruiter(context.userId, args.applicationId)
+  const candidate = application.candidateId as unknown as { name?: string } | null
+  const job = application.jobId as unknown as { title?: string } | null
+  const who = candidate?.name ? `${candidate.name}'s application` : 'this application'
+  const forJob = job?.title ? ` for ${job.title}` : ''
+  return { summary: `Change ${who}${forJob} from "${application.status}" to "${args.status}".`, args }
+}
+
 const TOOLS: ToolDefinitionInternal[] = [
   {
     contexts: ['guest', 'admin', 'user'],
@@ -342,6 +506,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: scheduleInterviewArgsSchema,
+    prepare: prepareScheduleInterview,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof scheduleInterviewArgsSchema>
       try {
@@ -409,6 +574,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: rescheduleArgsSchema,
+    prepare: prepareGuestReschedule,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof rescheduleArgsSchema>
       try {
@@ -434,6 +600,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       parameters: { type: 'object', properties: {} },
     },
     argsSchema: noArgsSchema,
+    prepare: prepareGuestCancel,
     handler: async (_rawArgs, context) => {
       try {
         const existing = await resolveGuestInterviewOrThrow(context)
@@ -464,7 +631,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       const args = rawArgs as { upcoming?: boolean }
       try {
         const now = new Date()
-        const all = await listInterviewsForUser(context.userId, context.email)
+        const all = await listInterviewsForUser(context.userId, context.verifiedEmail)
         const interviews = args.upcoming
           ? all.filter((interview) => interview.startAt > now && interview.status !== 'cancelled')
           : all
@@ -533,6 +700,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: userRescheduleArgsSchema,
+    prepare: prepareUserReschedule,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof userRescheduleArgsSchema>
       try {
@@ -562,6 +730,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: userInterviewIdArgsSchema,
+    prepare: prepareUserCancel,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof userInterviewIdArgsSchema>
       try {
@@ -662,6 +831,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: bookInterviewRoundArgsSchema,
+    prepare: prepareBookRound,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof bookInterviewRoundArgsSchema>
       if (context.mode !== 'user') return { resultJson: JSON.stringify({ error: 'Not available in this conversation.' }) }
@@ -767,6 +937,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: adminRescheduleArgsSchema,
+    prepare: prepareAdminReschedule,
     handler: async (rawArgs) => {
       const args = rawArgs as z.infer<typeof adminRescheduleArgsSchema>
       try {
@@ -795,6 +966,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: adminCancelArgsSchema,
+    prepare: prepareAdminCancel,
     handler: async (rawArgs) => {
       const args = rawArgs as z.infer<typeof adminCancelArgsSchema>
       try {
@@ -970,6 +1142,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: blockedSlotInputSchema,
+    prepare: prepareBlockedSlot,
     handler: async (rawArgs) => {
       const args = rawArgs as z.infer<typeof blockedSlotInputSchema>
       try {
@@ -1102,6 +1275,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: recruiterRescheduleArgsSchema,
+    prepare: prepareRecruiterReschedule,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof recruiterRescheduleArgsSchema>
       if (context.mode !== 'recruiter') return { resultJson: JSON.stringify({ error: 'Not available in this conversation.' }) }
@@ -1132,6 +1306,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: recruiterInterviewIdArgsSchema,
+    prepare: prepareRecruiterCancel,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof recruiterInterviewIdArgsSchema>
       if (context.mode !== 'recruiter') return { resultJson: JSON.stringify({ error: 'Not available in this conversation.' }) }
@@ -1200,6 +1375,7 @@ const TOOLS: ToolDefinitionInternal[] = [
       },
     },
     argsSchema: updateApplicationStatusArgsSchema,
+    prepare: prepareApplicationStatus,
     handler: async (rawArgs, context) => {
       const args = rawArgs as z.infer<typeof updateApplicationStatusArgsSchema>
       if (context.mode !== 'recruiter') return { resultJson: JSON.stringify({ error: 'Not available in this conversation.' }) }
@@ -1218,23 +1394,119 @@ export function getToolsForContext(mode: AiContext['mode']): AiToolDefinition[] 
   return TOOLS.filter((tool) => tool.contexts.includes(mode)).map((tool) => tool.definition)
 }
 
-export async function executeTool(call: AiToolCall, context: AiContext): Promise<ToolExecutionOutcome> {
+function parseToolCall(call: AiToolCall, context: AiContext):
+  | { ok: true; tool: ToolDefinitionInternal; args: unknown }
+  | { ok: false; outcome: ToolExecutionOutcome } {
   const tool = TOOLS.find((candidate) => candidate.definition.name === call.name)
   if (!tool || !tool.contexts.includes(context.mode)) {
-    return { resultJson: JSON.stringify({ error: `Tool "${call.name}" is not available.` }) }
+    return { ok: false, outcome: { resultJson: JSON.stringify({ error: `Tool "${call.name}" is not available.` }) } }
   }
 
   let rawArgs: unknown
   try {
     rawArgs = call.argumentsJson.trim().length > 0 ? JSON.parse(call.argumentsJson) : {}
   } catch {
-    return { resultJson: JSON.stringify({ error: 'Tool arguments were not valid JSON.' }) }
+    return { ok: false, outcome: { resultJson: JSON.stringify({ error: 'Tool arguments were not valid JSON.' }) } }
   }
 
   const parsed = tool.argsSchema.safeParse(rawArgs)
   if (!parsed.success) {
-    return { resultJson: JSON.stringify({ error: `Invalid arguments: ${parsed.error.issues.map((issue) => issue.message).join('; ')}` }) }
+    return {
+      ok: false,
+      outcome: { resultJson: JSON.stringify({ error: `Invalid arguments: ${parsed.error.issues.map((issue) => issue.message).join('; ')}` }) },
+    }
+  }
+  return { ok: true, tool, args: parsed.data }
+}
+
+/**
+ * Runs one model-requested tool call. Read-only tools execute immediately. Consequential
+ * tools (those with `prepare`) are only PROPOSED: the result tells the model nothing has
+ * happened yet, and the `confirmation_required` action makes the UI show a Confirm/Cancel
+ * card. See confirmPendingAction for the execution path.
+ */
+export async function executeTool(call: AiToolCall, context: AiContext): Promise<ToolExecutionOutcome> {
+  const parsed = parseToolCall(call, context)
+  if (!parsed.ok) return parsed.outcome
+  const { tool, args } = parsed
+
+  if (!tool.prepare) return tool.handler(args, context)
+
+  let prepared: PreparedAction
+  try {
+    prepared = await tool.prepare(args, context)
+  } catch (error) {
+    return { resultJson: JSON.stringify(describeError(error)) }
   }
 
-  return tool.handler(parsed.data, context)
+  const actionId = crypto.randomBytes(16).toString('hex')
+  const expiresAt = new Date(Date.now() + PENDING_ACTION_TTL_MS)
+  await PendingAiActionModel.create({
+    actionId,
+    ownerKey: ownerKeyFor(context),
+    mode: context.mode,
+    toolName: tool.definition.name,
+    args: prepared.args,
+    summary: prepared.summary,
+    expiresAt,
+  })
+
+  return {
+    resultJson: JSON.stringify({
+      status: 'awaiting_user_confirmation',
+      summary: prepared.summary,
+      note: 'Nothing has been changed yet. The user must press Confirm on the card shown below your reply. Briefly tell them what will happen and ask them to confirm; never say it is done.',
+    }),
+    action: { type: 'confirmation_required', actionId, toolName: tool.definition.name, summary: prepared.summary, expiresAt: expiresAt.toISOString() },
+  }
+}
+
+export interface ConfirmationResult {
+  /** Plain-text message for the chat, written server-side (no model call). */
+  reply: string
+  /** The structured outcome (e.g. interview_created), when the action succeeded. */
+  action?: Record<string, unknown>
+  succeeded: boolean
+}
+
+/**
+ * Executes a previously proposed action on the user's explicit confirmation. The proposal
+ * is claimed atomically (pending -> confirmed) so it can run at most once, only by the same
+ * identity that created it, and only before it expires. Arguments are re-validated and the
+ * tool handler re-checks authorization against the CURRENT session context.
+ */
+export async function confirmPendingAction(actionId: string, context: AiContext): Promise<ConfirmationResult> {
+  const pending = await PendingAiActionModel.findOneAndUpdate(
+    { actionId, ownerKey: ownerKeyFor(context), mode: context.mode, status: 'pending', expiresAt: { $gt: new Date() } },
+    { $set: { status: 'confirmed' } },
+    { new: true },
+  )
+  if (!pending) {
+    throw new AppError('ACTION_NOT_FOUND', 'This action has expired or was already handled. Ask the assistant again.', 404)
+  }
+
+  const tool = TOOLS.find((candidate) => candidate.definition.name === pending.toolName)
+  if (!tool || !tool.contexts.includes(context.mode)) {
+    throw new AppError('ACTION_NOT_FOUND', 'This action is no longer available.', 404)
+  }
+  const parsed = tool.argsSchema.safeParse(pending.args)
+  if (!parsed.success) throw new AppError('ACTION_NOT_FOUND', 'This action is no longer valid.', 404)
+
+  const outcome = await tool.handler(parsed.data, context)
+  if (outcome.action) {
+    return { reply: `Done. ${pending.summary}`, action: outcome.action, succeeded: true }
+  }
+
+  const result = JSON.parse(outcome.resultJson) as { error?: string; alternatives?: { start: string; end: string }[] }
+  const alternatives = result.alternatives?.length
+    ? ` Ask me to book one of the nearest open times instead.`
+    : ''
+  return { reply: `That could not be completed: ${result.error ?? 'unknown error'}.${alternatives}`, succeeded: false }
+}
+
+export async function declinePendingAction(actionId: string, context: AiContext): Promise<void> {
+  await PendingAiActionModel.updateOne(
+    { actionId, ownerKey: ownerKeyFor(context), mode: context.mode, status: 'pending' },
+    { $set: { status: 'declined' } },
+  )
 }

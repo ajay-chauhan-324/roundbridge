@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button'
 import { CardSkeleton } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useRealtimeInvalidation } from '@/hooks/useRealtimeInvalidation'
+import { safeHref } from '@/lib/safeHref'
 
 const MEETING_STATUS_LABEL: Record<string, string> = {
   not_started: 'Not started',
@@ -324,7 +325,7 @@ function ApplicationCard({
             {scheduledRound && interview && (
               <>
                 {canJoin && (
-                  <a href={interview.meetingUrl} target="_blank" rel="noreferrer">
+                  <a href={safeHref(interview.meetingUrl)} target="_blank" rel="noreferrer">
                     <Button variant="primary" size="sm">
                       <Video size={13} aria-hidden="true" />
                       Join interview

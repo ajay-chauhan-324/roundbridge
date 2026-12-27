@@ -1,7 +1,5 @@
 import type { Server as SocketIOServer, Socket } from 'socket.io'
-import jwt from 'jsonwebtoken'
-import { env } from '../config/env.js'
-import { UserModel } from '../models/User.model.js'
+import { resolveUserSession, USER_SESSION_COOKIE } from '../services/session.service.js'
 import type { MeetingParticipantRole } from '../models/Interview.model.js'
 import {
   findInterviewOwnedByUser,
@@ -27,15 +25,10 @@ import {
  * rather than trusting the socket payload as final truth for anything but live UI feedback.
  */
 
-interface UserSessionPayload {
-  role: 'user'
-  userId: string
-  email: string
-}
-
 interface SocketAuth {
   userId: string
-  email: string
+  /** Null unless the account's email is verified — see interview.service.ts ownershipFilter. */
+  verifiedEmail: string | null
   role: MeetingParticipantRole
 }
 
@@ -48,19 +41,18 @@ function parseCookie(cookieHeader: string | undefined, name: string): string | u
   return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined
 }
 
-/** Mirrors userAuth.ts's requireUserAuth exactly (same cookie, same JWT secret, same
- * re-verify-role-from-the-database-never-the-token rule) — Socket.IO connections don't pass
- * through Express middleware, so this is the socket-transport equivalent, not a second
- * authentication scheme. */
+/** Socket.IO connections don't pass through Express middleware, so this applies the exact
+ * same session rules as requireUserAuth via the shared resolveUserSession (audience, role,
+ * token version, deleted-account check, fresh database lookup). */
 async function authenticateSocket(socket: Socket): Promise<SocketAuth | null> {
-  const token = parseCookie(socket.handshake.headers.cookie, 'user_session')
-  if (!token) return null
   try {
-    const payload = jwt.verify(token, env.JWT_SECRET) as UserSessionPayload
-    if (payload.role !== 'user') return null
-    const user = await UserModel.findById(payload.userId)
+    const user = await resolveUserSession(parseCookie(socket.handshake.headers.cookie, USER_SESSION_COOKIE))
     if (!user) return null
-    return { userId: user._id.toString(), email: user.email, role: user.accountType === 'recruiter' ? 'recruiter' : 'candidate' }
+    return {
+      userId: user._id.toString(),
+      verifiedEmail: user.emailVerifiedAt ? user.email : null,
+      role: user.accountType === 'recruiter' ? 'recruiter' : 'candidate',
+    }
   } catch {
     return null
   }
@@ -75,7 +67,7 @@ async function isAuthorizedForInterview(auth: SocketAuth, interviewId: string): 
       return false
     }
   }
-  return Boolean(await findInterviewOwnedByUser(interviewId, auth.userId, auth.email))
+  return Boolean(await findInterviewOwnedByUser(interviewId, auth.userId, auth.verifiedEmail))
 }
 
 function roomNameFor(meetingId: string): string {
