@@ -2,6 +2,8 @@
   "name": "server",
   "private": true,
   "version": "0.0.0",
+  "description": "RoundBridge API server (Express, MongoDB, Socket.IO)",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",

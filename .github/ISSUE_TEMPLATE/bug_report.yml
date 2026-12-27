@@ -1,0 +1,72 @@
+name: Bug report
+description: Something does not work as documented.
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security issues must be reported privately** (see SECURITY.md).
+        Remove secrets, tokens and personal data from anything you paste.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as a recruiter
+        2. Open ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Candidate portal
+        - Recruiter portal
+        - Admin workspace (legacy)
+        - AI assistant / ATS
+        - Meeting room
+        - Authentication / account
+        - API / server
+        - Docker / CI / setup
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Commit or release, Node.js, MongoDB, browser and OS.
+      placeholder: "master @ abc1234, Node 24.1, MongoDB 8.0, Chrome 131, Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How are you running RoundBridge?
+      options:
+        - Native (npm run dev)
+        - Docker Compose
+        - Own deployment
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Relevant server/browser console output, with secrets and personal data removed.
+      render: shell

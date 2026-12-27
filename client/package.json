@@ -2,6 +2,8 @@
   "name": "client",
   "private": true,
   "version": "0.0.0",
+  "description": "RoundBridge web client (React, Vite, Tailwind CSS)",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
