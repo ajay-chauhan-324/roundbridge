@@ -50,6 +50,8 @@ export class SmtpNotificationTransport implements NotificationTransport {
     this.transporter = nodemailer.createTransport({
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
+      // Port 465 is implicit TLS; other ports (587, 25) upgrade with STARTTLS when offered.
+      secure: env.SMTP_PORT === 465,
       auth: env.SMTP_USER && env.SMTP_PASS ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
     })
     this.from = env.SMTP_FROM ?? env.SMTP_USER ?? 'no-reply@example.com'
