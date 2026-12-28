@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- dependencies (including dev tools for build and tests) ----
-FROM node:24-slim AS deps
+FROM node:26-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -18,7 +18,7 @@ ENV NODE_ENV=test
 CMD ["npm", "test"]
 
 # ---- runtime image ----
-FROM node:24-slim AS runtime
+FROM node:26-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
