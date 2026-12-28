@@ -25,7 +25,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/luxon": "^3.7.2",
     "@types/multer": "^2.2.0",
-    "@types/node": "^24.13.2",
+    "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.1",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
