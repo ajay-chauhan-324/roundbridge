@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build the static site ----
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
