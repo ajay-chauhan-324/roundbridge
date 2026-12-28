@@ -4,10 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project intends to follow
 [Semantic Versioning](https://semver.org/) from its first release.
 
-No version has been released yet. Entries before "Unreleased" summarize the development
-history recorded in git, when the project was called "The Ledger".
+The "Development history" entries below summarize the work recorded in git before the first
+release, when the project was called "The Ledger".
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-28
+
+First open-source release.
 
 ### Security
 - Session tokens carry audience and role claims, are verified against the database on every
@@ -77,4 +81,5 @@ history recorded in git, when the project was called "The Ledger".
 - Transformation from appointment booking into an interview scheduling platform (`45fcf74`)
   and follow-up polish (`9625560`).
 
-[Unreleased]: https://github.com/ajay-chauhan-324/-AI-Powered-Recruitment-Interview-Platform/compare/8fd4a17...HEAD
+[Unreleased]: https://github.com/ajay-chauhan-324/roundbridge/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ajay-chauhan-324/roundbridge/compare/8fd4a17...v0.1.0
